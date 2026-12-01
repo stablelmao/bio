@@ -2,6 +2,7 @@ const playing = document.querySelector('#playing');
 const slot = document.querySelector('#game-slot');
 let selected;
 const previews = {
+  snake: ['▪','▪','▪','●'], mines: ['1','2','⚑','✹'], four: ['●','○','●','○'],
   '2048': ['2','4','8','16'], lights: ['●','○','○','●'], memory: ['✦','?','✦','?'],
   slide: ['1','2','3',''], flood: ['◆','●','▲','■'], three: ['×','○','','×']
 };
