@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>games • aidan.im</title>
+    <meta name="theme-color" content="#ff8de9" />
+    <link rel="stylesheet" href="/style.css?v=picks-1" />
+    <link rel="stylesheet" href="/games/arcade.css" />
+    <script defer src="/games/library.js"></script>
+  </head>
+  <body data-page="games">
+    <audio id="music" loop preload="none">
+      <source src="/music/song.mp3" type="audio/mpeg" />
+    </audio>
+
+    <nav class="floating-nav" id="site-nav" aria-label="Main navigation">
+      <span class="nav-page">current page: games</span>
+      <button
+        class="nav-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="nav-items"
+        hidden
+      >
+        [ menu ]
+      </button>
+      <a class="nav-brand" href="/" aria-label="aidan.im home">aidan.im</a>
+      <div class="nav-items" id="nav-items">
+        <a href="/portfolio">portfolio</a>
+        <a href="/about">more about me</a>
+        <a href="/links">links</a>
+        <a href="/wall">comments wall</a>
+        <a href="/mu">music player</a>
+        <a href="/st">movies &amp; TV</a>
+        <a href="/ga" aria-current="page">games</a>
+        <a href="/opp-list">opp list</a>
+      </div>
+    </nav>
+    <main id="bio">
+      <section aria-labelledby="games-title" class="page-view detail-view arcade">
+        <h1 id="games-title">games.</h1>
+        <section id="playing" hidden>
+          <div class="game-heading"><h2 id="active-title"></h2><button id="close-game" type="button">[ close ]</button></div>
+          <div id="game-slot"></div>
+        </section>
+        <div class="game-library">
+          <button class="game-card" type="button" data-game="2048"><span class="thumbnail merge" aria-hidden="true"></span><strong>2048</strong><span>Merge matching tiles to reach 2048.</span></button>
+          <button class="game-card" type="button" data-game="lights"><span class="thumbnail lights" aria-hidden="true"></span><strong>Lights Out</strong><span>Switch off every light.</span></button>
+          <button class="game-card" type="button" data-game="memory"><span class="thumbnail memory" aria-hidden="true"></span><strong>Pairs</strong><span>Find all eight matching pairs.</span></button>
+          <button class="game-card" type="button" data-game="slide"><span class="thumbnail slide" aria-hidden="true"></span><strong>Fifteen</strong><span>Slide the numbers into order.</span></button>
+          <button class="game-card" type="button" data-game="flood"><span class="thumbnail flood" aria-hidden="true"></span><strong>Flood Fill</strong><span>Turn the board one color in 22 moves.</span></button>
+          <button class="game-card" type="button" data-game="three"><span class="thumbnail three" aria-hidden="true"></span><strong>Three in a Row</strong><span>Play against the computer.</span></button>
+        </div>
+      </section>
+      <footer class="site-footer">
+        <a
+          href="https://github.com/stablelmao/bio"
+          target="_blank"
+          rel="noopener noreferrer"
+          >[ source code ]</a
+        >
+        <button
+          class="audio-toggle"
+          id="audio-toggle"
+          type="button"
+          aria-label="Play music"
+          aria-pressed="false"
+          hidden
+        >
+          [ music: off ]
+        </button>
+      </footer>
+    </main>
+    <script src="/main.js?v=nav-7"></script>
+  </body>
+</html>

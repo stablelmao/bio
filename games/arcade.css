@@ -1,0 +1,11 @@
+.arcade {width:100%;max-width:960px;margin:auto}
+.game-library {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:16px;margin-top:28px}
+.game-card,.game-heading button {font:inherit;color:inherit;cursor:pointer;background:#290c28;border:1px solid #9e658b;border-radius:12px}
+.game-card {text-align:left;display:grid;align-content:start;gap:6px;padding:16px}
+.game-card:hover,.game-card:focus-visible {border-color:var(--accent);background:#441434}
+.game-card strong {font-size:1.3rem}.game-card>span:last-child {color:var(--muted);font-size:.92rem}
+.thumbnail {display:flex;justify-content:center;align-items:center;gap:5px;height:90px;margin:-8px -8px 6px;border-radius:8px;background:linear-gradient(125deg,#361231,#6a2857);overflow:hidden}
+.thumbnail i {display:grid;place-items:center;background:#f6bcdf;color:#3e1438;border-radius:5px;width:35px;height:38px;font:bold 19px/1 Arial}
+.lights i,.three i {border-radius:50%}.lights i:nth-child(2),.lights i:nth-child(3),.memory i:nth-child(even),.slide i:empty {background:#48293f;color:#e7a5d1}.flood i:nth-child(2){background:#85dfda}.flood i:nth-child(3){background:#ffc870}.flood i:nth-child(4){background:#aeb1ff}
+#playing {scroll-margin-top:80px}.game-heading {display:flex;align-items:center;justify-content:space-between;margin:12px 0}.game-heading button {padding:5px 13px}
+#game-slot iframe {width:100%;height:520px;display:block;border:1px solid #915d80;border-radius:12px;background:#250d22}
