@@ -5,9 +5,9 @@
 <link rel="stylesheet" href="/style.css?v=picks-1">
 <link rel="stylesheet" href="/st.css?v=discovery-1">
 <link rel="stylesheet" href="/media-menu.css?v=1">
-<link rel="stylesheet" href="/games/arcade.css?v=catalog2">
+<link rel="stylesheet" href="/games/arcade.css?v=shelves3">
 <script defer src="/media-menu.js?v=1"></script>
-<script defer src="/games/library.js?v=catalog2"></script>
+<script defer src="/games/library.js?v=shelves3"></script>
 </head><body class="media-page stream-page games-page" data-page="games">
 <div class="shell">
 <header class="media-header"><div class="brand"><a href="/ga">ga(mes)</a>, a branch of <a href="/"><span>aidan.im</span></a></div><a class="media-link" href="/">[ back home ]</a></header>
@@ -23,9 +23,9 @@
 <div class="discovery-body">
 <form class="search" role="search"><label class="sr" for="query">Search games</label><input id="query" type="search" placeholder="Search games…" maxlength="100"><button type="submit">Search</button></form>
 <section id="playing" aria-labelledby="active-title" hidden><div class="game-heading"><h2 id="active-title"></h2><button id="close-game" type="button">Close ×</button></div><div id="game-slot"></div></section>
-<section aria-labelledby="shelf-title"><h2 id="shelf-title">All games</h2>
+<section aria-labelledby="shelf-title"><h2 id="shelf-title" tabindex="-1">All games</h2>
 <p id="count" class="hint" role="status">Loading games…</p>
-<div class="game-library"></div>
+<div id="catalog-results"></div>
 <button type="button" id="moreTitles" hidden>Load more games</button>
 </section></div></div></main></div>
 </body></html>

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html>
-<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-kOZxpYokEi/6xPwoualno3aTmMkGw0hWi/cxEY1/31I=' 'sha256-arsJo3Vn+zc16V1wltMKARkKju4BbHgdUa5riwNyYc0=' 'sha256-uX24+Jc8bIg9QV43bxW6ZXlx5XBMjs/WLmKprf7CeS4=' 'sha256-fVeatbZ93fM5zyin0G5OJOygiwGHIEzjUtZ8Sa4eSN4=' 'sha256-Z7eW1PZAuSflF7IoH4IwxPZcCLB1WAAeLA3J6i4hRc8=' 'sha256-FpQo9f9/cmw4ES/PHJGAKMvKOh2fkjmDj7x+tDlrn5o=' 'sha256-E2meUdYheabTaHQQiDGimQGpjW4RMpkY5kz7XugtWOM=' 'sha256-jhLGqao0CXwLY0sfZpDaCRsbSsFY/5FAl6isg8hrW8Y=' 'sha256-sCuqa3X4yMrYYG5oC29zt8hDxh46ZD7khBACJJmmSfA=' 'sha256-X8Q4YyJbNxxFhhXvQx+scwA1RvQ3qjICZkHeSIF70no='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7BmgEZnH0Usuo0sk2hkmmkMuPSvhJSsttSgXHfvjPk4=' 'sha256-kOZxpYokEi/6xPwoualno3aTmMkGw0hWi/cxEY1/31I=' 'sha256-arsJo3Vn+zc16V1wltMKARkKju4BbHgdUa5riwNyYc0=' 'sha256-uX24+Jc8bIg9QV43bxW6ZXlx5XBMjs/WLmKprf7CeS4=' 'sha256-fVeatbZ93fM5zyin0G5OJOygiwGHIEzjUtZ8Sa4eSN4=' 'sha256-Z7eW1PZAuSflF7IoH4IwxPZcCLB1WAAeLA3J6i4hRc8=' 'sha256-FpQo9f9/cmw4ES/PHJGAKMvKOh2fkjmDj7x+tDlrn5o=' 'sha256-E2meUdYheabTaHQQiDGimQGpjW4RMpkY5kz7XugtWOM=' 'sha256-jhLGqao0CXwLY0sfZpDaCRsbSsFY/5FAl6isg8hrW8Y=' 'sha256-sCuqa3X4yMrYYG5oC29zt8hDxh46ZD7khBACJJmmSfA=' 'sha256-X8Q4YyJbNxxFhhXvQx+scwA1RvQ3qjICZkHeSIF70no='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <!--
 The MIT License (MIT)
 
@@ -786,7 +786,9 @@ hr {
   .game-message .lower {
     margin-top: 30px !important; } }
 
-body {margin:1rem auto}</style>
+body {margin:1rem auto}
+@media(max-width:320px){body{padding-inline:0}}
+</style>
   
   
    <!-- iPhone 5+ -->
@@ -1748,6 +1750,19 @@ GameManager.prototype.positionsEqual = function (first, second) {
 window.requestAnimationFrame(function () {
   new GameManager(4, KeyboardInputManager, HTMLActuator, LocalStorageManager);
 });
+</script>
+<script>
+(() => {
+  const board = document.querySelector('.container');
+  function reportSize() {
+    const bounds = board.getBoundingClientRect();
+    const bottomMargin = parseFloat(getComputedStyle(document.body).marginBottom) || 0;
+    const height = Math.ceil(bounds.bottom + window.scrollY + bottomMargin);
+    parent.postMessage({type: 'game-content-height', height}, '*');
+  }
+  new ResizeObserver(reportSize).observe(board);
+  window.addEventListener('load', reportSize);
+})();
 </script>
 </body>
 </html>
