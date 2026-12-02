@@ -5,38 +5,27 @@
 <link rel="stylesheet" href="/style.css?v=picks-1">
 <link rel="stylesheet" href="/st.css?v=discovery-1">
 <link rel="stylesheet" href="/media-menu.css?v=1">
-<link rel="stylesheet" href="/games/arcade.css?v=galxy1">
+<link rel="stylesheet" href="/games/arcade.css?v=catalog2">
 <script defer src="/media-menu.js?v=1"></script>
-<script defer src="/games/library.js?v=galxy1"></script>
+<script defer src="/games/library.js?v=catalog2"></script>
 </head><body class="media-page stream-page games-page" data-page="games">
 <div class="shell">
 <header class="media-header"><div class="brand"><a href="/ga">ga(mes)</a>, a branch of <a href="/"><span>aidan.im</span></a></div><a class="media-link" href="/">[ back home ]</a></header>
 <main><div class="media-heading"><h1>games<em>.</em></h1></div>
 <div class="discovery-layout"><nav class="discovery-nav" aria-label="Browse games">
 <button class="menu-toggle" aria-expanded="false" aria-controls="catalog-menu">Browse menu</button>
-<div class="menu-items" id="catalog-menu"><button type="button" data-view="all" aria-pressed="true">All games</button>
-<button type="button" data-view="galxy" aria-pressed="false">From Galxy</button>
+<div class="menu-items" id="catalog-menu">
+<button type="button" data-view="all" aria-pressed="true">All games</button>
+<button type="button" data-view="playable" aria-pressed="false">Playable now</button>
 <button type="button" data-view="recent" aria-pressed="false">Recently played</button>
-<button type="button" data-view="Arcade" aria-pressed="false">Arcade</button>
-<button type="button" data-view="Puzzle" aria-pressed="false">Puzzle</button>
-<button type="button" data-view="Strategy" aria-pressed="false">Strategy</button>
-<button type="button" data-view="Two players" aria-pressed="false">Two players</button></div></nav>
+<label for="genre">Genre</label><select id="genre"><option value="">All genres</option></select>
+</div></nav>
 <div class="discovery-body">
 <form class="search" role="search"><label class="sr" for="query">Search games</label><input id="query" type="search" placeholder="Search games…" maxlength="100"><button type="submit">Search</button></form>
 <section id="playing" aria-labelledby="active-title" hidden><div class="game-heading"><h2 id="active-title"></h2><button id="close-game" type="button">Close ×</button></div><div id="game-slot"></div></section>
-<section aria-labelledby="shelf-title"><h2 id="shelf-title">All games</h2><p id="empty" class="empty" role="status" hidden></p>
-<div class="game-library">
-<button type="button" class="game-card" data-game="dino" data-source="galxy" data-genre="Arcade"><img class="cover" src="/games/galxy/dino.webp" alt="" width="480" height="270"><strong>Chrome Dino</strong><span>Leap over cacti in the endless runner.</span></button>
-<button type="button" class="game-card" data-game="xx142" data-source="galxy" data-genre="Puzzle"><img class="cover" src="/games/galxy/xx142.webp" alt="" width="480" height="270"><strong>xx142-b2.exe</strong><span>Use the ghosts of past runs to escape.</span></button>
-<button type="button" class="game-card" data-game="flappy" data-source="galxy" data-genre="Arcade"><img class="cover" src="/games/galxy/flappy.webp" alt="" width="480" height="270"><strong>Flappy 2048</strong><span>Jump through the gaps to double your tile.</span></button>
-          <button class="game-card" type="button" data-game="snake" data-genre="Arcade"><span class="thumbnail snake" aria-hidden="true"></span><strong>Snake</strong><span>Eat fruit and keep your snake growing.</span></button>
-          <button class="game-card" type="button" data-game="mines" data-genre="Puzzle"><span class="thumbnail mines" aria-hidden="true"></span><strong>Minesweeper</strong><span>Clear the board without hitting a mine.</span></button>
-          <button class="game-card" type="button" data-game="four" data-genre="Two players"><span class="thumbnail four" aria-hidden="true"></span><strong>Four in a Row</strong><span>Connect four discs against a friend.</span></button>
-          <button class="game-card" type="button" data-game="2048" data-genre="Puzzle"><span class="thumbnail merge" aria-hidden="true"></span><strong>2048</strong><span>Merge matching tiles to reach 2048.</span></button>
-          <button class="game-card" type="button" data-game="lights" data-genre="Puzzle"><span class="thumbnail lights" aria-hidden="true"></span><strong>Lights Out</strong><span>Switch off every light.</span></button>
-          <button class="game-card" type="button" data-game="memory" data-genre="Puzzle"><span class="thumbnail memory" aria-hidden="true"></span><strong>Pairs</strong><span>Find all eight matching pairs.</span></button>
-          <button class="game-card" type="button" data-game="slide" data-genre="Puzzle"><span class="thumbnail slide" aria-hidden="true"></span><strong>Fifteen</strong><span>Slide the numbers into order.</span></button>
-          <button class="game-card" type="button" data-game="flood" data-genre="Puzzle"><span class="thumbnail flood" aria-hidden="true"></span><strong>Flood Fill</strong><span>Turn the board one color in 22 moves.</span></button>
-          <button class="game-card" type="button" data-game="three" data-genre="Strategy"><span class="thumbnail three" aria-hidden="true"></span><strong>Three in a Row</strong><span>Play against the computer.</span></button></div></section></div></div>
-</main><footer>Catalog selections from <a href="https://galxy.it.com/books">Galxy</a>.</footer></div>
+<section aria-labelledby="shelf-title"><h2 id="shelf-title">All games</h2>
+<p id="count" class="hint" role="status">Loading games…</p>
+<div class="game-library"></div>
+<button type="button" id="moreTitles" hidden>Load more games</button>
+</section></div></div></main></div>
 </body></html>
