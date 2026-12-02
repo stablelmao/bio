@@ -9,3 +9,15 @@
 .lights i,.three i {border-radius:50%}.lights i:nth-child(2),.lights i:nth-child(3),.memory i:nth-child(even),.slide i:empty {background:#48293f;color:#e7a5d1}.flood i:nth-child(2){background:#85dfda}.flood i:nth-child(3){background:#ffc870}.flood i:nth-child(4){background:#aeb1ff}
 #playing {scroll-margin-top:80px}.game-heading {display:flex;align-items:center;justify-content:space-between;margin:12px 0}.game-heading button {padding:5px 13px}
 #game-slot iframe {width:100%;height:520px;display:block;border:1px solid #915d80;border-radius:12px;background:#250d22}
+
+.games-page .game-library {grid-template-columns:repeat(auto-fill,minmax(min(100%,165px),1fr));gap:20px 14px;margin-top:18px}
+.games-page .game-card {display:block;align-self:start;min-width:0;padding:0;text-align:left;width:100%}
+.games-page .game-card .cover,.games-page .thumbnail {width:100%;aspect-ratio:16/9;height:auto;margin:0;border-radius:0;object-fit:cover;background-color:#2c0b29}
+.games-page .game-card strong,.games-page .game-card>span:last-child {display:block;margin:8px 5px 0;line-height:1.35}
+.games-page .game-card strong {font-size:16px}
+.games-page .game-card>span:last-child {font-size:13px;margin-top:4px}
+.games-page .game-heading {margin:0 0 10px}
+#playing {margin-bottom:30px}
+.games-page #game-slot iframe {border-radius:0;height:clamp(405px,65vh,620px)}
+.games-page footer a {color:var(--accent)}
+@media(max-width:500px){.games-page .game-library{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.games-page .thumbnail i{width:20%;height:auto;aspect-ratio:1;font-size:15px}}
