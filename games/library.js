@@ -17,14 +17,15 @@ function label(tag) {
   return tag === 'rpg' ? 'RPG' : tag.replace(/(^|-)(\w)/g, (_, prefix, letter) => (prefix ? ' ' : '') + letter.toUpperCase());
 }
 function openGame(game) {
-  if (!game.player) return;
   selectedId = game.id;
   document.querySelector('#active-title').textContent = game.title;
   const frame = document.createElement('iframe');
   frame.title = game.title;
   frame.dataset.layout = ({'2048': 'board', flappy: 'board', dino: 'runner', xx142: 'landscape'})[game.player] || 'landscape';
-  frame.setAttribute('sandbox', 'allow-scripts');
-  frame.src = '/games/players/' + game.player;
+  frame.setAttribute('sandbox', game.player ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-pointer-lock');
+  frame.allowFullscreen = true;
+  frame.src = game.player ? '/games/players/' + game.player
+    : 'https://galxy.it.com/books/gmes/' + encodeURIComponent(game.id) + '/' + encodeURIComponent(game.entry || 'index.html');
   slot.replaceChildren(frame);
   section.hidden = false;
   recent = [game.id, ...recent.filter(id => id !== game.id)].slice(0, 30);
@@ -40,14 +41,12 @@ window.addEventListener('message', event => {
   if (Number.isFinite(height) && height > 0 && height <= 4096) frame.style.height = height + 'px';
 });
 function card(game) {
-  const item = document.createElement(game.player ? 'button' : 'article');
+  const item = document.createElement('button');
   item.className = 'game-card';
   item.dataset.id = game.id;
-  if (game.player) {
-    item.type = 'button';
-    item.onclick = () => openGame(game);
-    item.setAttribute('aria-label', 'Play ' + game.title);
-  }
+  item.type = 'button';
+  item.onclick = () => openGame(game);
+  item.setAttribute('aria-label', 'Play ' + game.title);
   const cover = document.createElement('span');
   cover.className = 'cover';
   cover.setAttribute('aria-hidden','true');
@@ -58,7 +57,7 @@ function card(game) {
   const name = document.createElement('strong');
   name.textContent = game.title;
   const info = document.createElement('small');
-  info.textContent = [game.player && 'Play', ...game.genres.slice(0, 2).map(label)].filter(Boolean).join(' · ');
+  info.textContent = ['Play', ...game.genres.slice(0, 2).map(label)].filter(Boolean).join(' · ');
   item.append(cover, name);
   if (info.textContent) item.append(info);
   return item;
@@ -112,7 +111,7 @@ function filter() {
   const term = query.value.trim().toLowerCase();
   matches = catalog.filter(game => (!genre.value || game.genres.includes(genre.value) || (genre.value === 'other' && !game.genres.length)) &&
     game.title.toLowerCase().includes(term) &&
-    (view === 'all' || (view === 'playable' && game.player) || (view === 'recent' && recent.includes(game.id))));
+    (view !== 'recent' || recent.includes(game.id)));
   if (view === 'recent') matches.sort((a,b) => recent.indexOf(a.id) - recent.indexOf(b.id));
   grid.replaceChildren();
   shown = 0;
@@ -143,14 +142,14 @@ query.form.onsubmit = event => { event.preventDefault(); filter(); };
 genre.onchange = filter;
 more.onclick = appendBatch;
 async function loadCatalog() {
-  const response = await fetch('/games/catalog.json?v=3');
+  const response = await fetch('/games/catalog.json?v=4');
   if (!response.ok) throw Error('Catalog unavailable');
   catalog = (await response.json()).map((game,index) => ({...game, index, hasCover: game.cover !== false}));
-  catalog.sort((a,b) => Number(!!b.player) - Number(!!a.player) || a.title.localeCompare(b.title, 'en', {numeric:true}));
+  catalog.sort((a,b) => a.title.localeCompare(b.title, 'en', {numeric:true}));
   const tags = [...new Set(catalog.flatMap(game => game.genres))].sort();
   if (catalog.some(game => !game.genres.length)) tags.push('other');
   tags.forEach(tag => genre.add(new Option(label(tag), tag)));
-  recent = [...new Set(recent.map(old => catalog.find(game => game.player === old)?.id || old))].filter(id => catalog.some(g => g.id === id && g.player));
+  recent = [...new Set(recent.map(old => catalog.find(game => game.player === old)?.id || old))].filter(id => catalog.some(g => g.id === id));
   filter();
 }
 loadCatalog().catch(() => { count.textContent = 'The catalog couldn’t load. Refresh to try again.'; });
