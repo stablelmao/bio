@@ -1,0 +1,18 @@
+{
+  "accountId": "bf88343f98433a713910d99586bf9251",
+  "zoneId": "ad373b52bd446398df6e6aa81585000f",
+  "scriptName": "aidan-player-proxy",
+  "entrypoint": "player-proxy.mjs",
+  "route": "edu.aidan.im/__player/*",
+  "routeId": "4678c26b46e14170b2a417e5ef7266cb",
+  "metadata": {
+    "main_module": "worker.mjs",
+    "compatibility_date": "2026-12-16",
+    "bindings": [],
+    "observability": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+    }
+  }
+}
