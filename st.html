@@ -45,13 +45,13 @@
       <button>Search</button>
     </form>
     <section id="watch" aria-labelledby="watch-title" hidden>
-      <div class="row"><h2 id="watch-title"></h2><p>sorry about the ads, just come back here from redirects plz</p><button class="close" id="close" type="button">Close ×</button></div>
+      <div class="row"><h2 id="watch-title"></h2><p>The player may show an ad before playback.</p><button class="close" id="close" type="button">Close ×</button></div>
       <div id="series" hidden>
         <label>Season <select id="season"></select></label>
         <label>Episode <select id="episode"></select></label>
       </div>
       <p id="watch-status" class="hint" role="status"></p>
-      <div class="player" id="player" hidden><iframe id="frame" title="Video player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div class="player" id="player" hidden><iframe id="frame" title="Video player" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     </section>
     <section aria-labelledby="heading">
       <h2 id="heading">Popular movies</h2><p id="status" class="hint" role="status"></p>
@@ -60,7 +60,7 @@
     </section>
     </div></div>
   </main>
-  <footer>Player by VidSrc. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+  <footer>Player by VidAPI. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
 </div>
 </body>
 </html>
