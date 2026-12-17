@@ -244,7 +244,7 @@ document.querySelectorAll('[data-view]').forEach(button => button.onclick = () =
 byId('genre').onchange = () => browse(byId('genre').value ? 'genre' : 'popular');
 byId('moreTitles').onclick = () => search(true);
 window.addEventListener('message', event => {
-  if (!selected || event.source !== frame.contentWindow || event.origin !== 'https://math.aidan.im' || event.data?.type !== 'PLAYER_EVENT') return;
+  if (!selected || event.source !== frame.contentWindow || event.origin !== 'https://edu.aidan.im' || event.data?.type !== 'PLAYER_EVENT') return;
   const data = event.data.data;
   const info = data?.player_info;
   if (!info || String(info.tmdb) !== String(selected.id) || info.mediaType !== mediaType) return;
