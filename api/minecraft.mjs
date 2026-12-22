@@ -1,0 +1,108 @@
+import { get,put } from '@vercel/blob';
+import { createHash,createHmac,randomBytes,timingSafeEqual } from 'node:crypto';
+import { ownerSignedIn } from '../lib/owner-session.mjs';
+
+const config='mc/settings.json', queue='mc/requests.json', day=86400000;
+const sha=s=>createHash('sha256').update(s).digest('hex');
+const random=()=>randomBytes(24).toString('hex');
+const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+const fail=(error,status=400)=>{throw Object.assign(new Error(error),{http:status})};
+const str=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
+const isReady=c=>!!c.last && Date.now()-c.last<300000;
+export function makeHandler(db){
+ async function read(path){
+   const r=await db.get(path,{access:'private',useCache:false});
+   if(!r)return {data:{}};
+   if(r.statusCode!==200||!r.blob?.etag)throw Error('storage');
+   return {data:await new Response(r.stream).json(),etag:r.blob.etag};
+ }
+ async function change(path,fn){
+   for(let i=0;i<4;i++){
+     const {data,etag}=await read(path);
+     const out=fn(data);
+     try{
+       await db.put(path,JSON.stringify(data),{access:'private',contentType:'application/json',addRandomSuffix:false,...(etag?{allowOverwrite:true,ifMatch:etag}:{allowOverwrite:false})});
+       return reply(out);
+     }catch(e){if(i===3)throw e}
+   }
+ }
+ return async req=>{
+  try{
+   const c=(await read(config)).data;
+   const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:c.channels||[]};
+   if(req.method==='GET')return reply(pub);
+   if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))fail('JSON required.',415);
+   if(Number(req.headers.get('content-length'))>6000)fail('Request too large.',413);
+   const text=await req.text();
+   if(text.length>6000)fail('Request too large.',413);
+   let b;try{b=JSON.parse(text)}catch{fail('Invalid request.')}
+   if(!b||typeof b.action!=='string')fail('Invalid request.');
+   const action=b.action, worker=action.startsWith('bot/');
+   if(worker){
+     const key=req.headers.get('authorization')||'';
+     if(!c.key||!/^Bearer [a-f0-9]{48}$/.test(key)||!timingSafeEqual(Buffer.from(sha(key.slice(7))),Buffer.from(c.key)))fail('Pair the bot in admin.',403);
+   }else if(req.headers.get('origin')!=='https://aidan.im')fail('Open aidan.im to continue.',403);
+   if(['settings','pair','notice'].includes(action)){
+     if(!ownerSignedIn(req))fail('Sign in as Aidan.',403);
+     if(action==='settings')return reply({...pub,last:c.last,paired:!!c.key});
+     if(action==='pair')return change(config,x=>{const token=random();x.key=sha(token);x.last=0;x.channels=[];return {token}});
+     const notice=str(b.notice,160),link=str(b.link,120);
+     if((b.notice&&!notice)||(b.link&&!/^\/[A-Za-z0-9/_-]*$/.test(link))||link.startsWith('//'))fail('Use up to 160 characters and an optional site path like /apply.');
+     return change(config,x=>{x.notice=notice;x.link=notice?link:'';return {ok:true}});
+   }
+   if(action==='bot/poll'){
+      const channels=['email','sms'].filter(t=>b.channels?.includes(t));
+      if(!c.last||Date.now()-c.last>180000||String(channels)!==String(c.channels)){
+        await change(config,x=>{if(x.key!==c.key)fail('Pair again.',403);x.last=Date.now();x.channels=channels;return {ok:true}});
+      }
+      const now=Date.now(),data=(await read(queue)).data;
+      if(data.items?.some(r=>now-r.at>30*day))await change(queue,x=>{x.items=x.items.filter(r=>now-r.at<=30*day);return {ok:true}});
+      return reply({items:(data.items||[]).filter(r=>now-r.at<=30*day&&!r.done).map(({ip,secret,...r})=>r)});
+   }
+   if(action==='apply'){
+     if(!pub.ready)fail('The application bot is reconnecting. Please try again in a few minutes.',503);
+     const edition=b.edition,username=str(b.username,16),name=str(b.name,40),why=str(b.why,600),via=b.via;
+     let contact=str(b.contact,180);
+     if(b.website||!name||/[\x00-\x1f]/.test(name)||why.length<5)fail('Enter your first name and a short reason.');
+     if(edition==='java'?!/^[A-Za-z0-9_]{3,16}$/.test(username):edition!=='bedrock'||!/^[A-Za-z0-9][A-Za-z0-9_ ]{0,15}$/.test(username))fail('Check your Java username or Xbox gamertag. Leave out the Floodgate prefix.');
+     if(!pub.channels.includes(via))fail('Select an available notification method.');
+     if(via==='sms')contact=contact.replace(/[()\s.-]/g,'');
+     if(via==='sms'?!/^\+[1-9]\d{7,14}$/.test(contact):!/^[^\s@<>,;:"]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(contact))fail('Check your contact details. Phone numbers need a country code.');
+     const ip=createHmac('sha256',process.env.MU_SESSION_SECRET).update(req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')||'local').digest('hex');
+     return change(queue,x=>{
+       const at=Date.now(),secret=random(),id=randomBytes(12).toString('hex');
+       const items=x.items=(x.items||[]).filter(r=>at-r.at<30*day);
+       if(items.length>=1000||items.filter(r=>r.ip===ip&&at-r.at<3600000).length>=4)fail('Too many requests. Please try later.',429);
+       if(items.some(r=>!r.done&&r.edition===edition&&r.username.toLowerCase()===username.toLowerCase()))fail('This player already has a pending application.',409);
+       items.push({id,at,ip,secret:sha(secret),name,username,edition,via,contact,why,state:'pending'});
+       return {secret};
+     });
+   }
+   if(action==='status'){
+     const r=(await read(queue)).data.items?.find(x=>x.secret===sha(str(b.secret,48)));
+     if(!r||Date.now()-r.at>30*day)fail('Status link expired or invalid.',404);
+     return reply({state:r.state,reason:r.reason||'',edition:r.edition});
+   }
+   if(worker&&['bot/posted','bot/decision','bot/confirmed','bot/done'].includes(action)){
+     return change(queue,x=>{
+       const r=x.items?.find(y=>y.id===b.id);
+       if(!r||r.done)fail('Application closed.',409);
+       if(action==='bot/posted'&&!r.message&&/^\d{15,22}$/.test(b.message))r.message=b.message;
+       else if(action==='bot/decision'&&r.message&&r.message===b.message&&r.state==='pending'){
+         if(b.yes===true)r.state='adding';
+         else if(b.yes===false&&str(b.reason,400)){r.state='denied';r.reason=b.reason.trim()}
+         else fail('Enter a reason.');
+       }else if(action==='bot/confirmed'&&r.state==='adding')r.state='approved';
+       else if(action==='bot/done'&&['approved','denied'].includes(r.state)){
+         r.done=true;for(const k of ['name','why','contact','username','message'])delete r[k];
+       }else fail('Already processed or invalid change.',409);
+       return {ok:true};
+     });
+   }
+   fail('Unknown operation.');
+  }catch(e){return e.http?reply({error:e.message},e.http):reply({error:'Service unavailable. Try again shortly.'},503)}
+ };
+}
+const handler=makeHandler({get,put});
+export const GET=handler;
+export const POST=handler;

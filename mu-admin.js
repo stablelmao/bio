@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const accounts = {
-  music:{endpoint:'/api/mu-admin', field:'tracks', login:'Aidan sign in', title:"Aidan's picks", help:"Manage music picks and the comment wall.", noun:'song'},
+  music:{endpoint:'/api/mu-admin', field:'tracks', login:'Aidan sign in', title:"Aidan's picks", help:"Manage site announcements, Minecraft, music picks and the comment wall.", noun:'song'},
   jaiden:{endpoint:'/api/st-admin', field:'picks', login:'Jaiden sign in', title:"Jaiden's picks", help:'Choose movies and tell everyone why you like them.', noun:'movie'},
   ryver:{endpoint:'/api/tv-admin', field:'picks', login:'Ryver sign in', title:"Ryver's picks", help:'Choose TV shows and tell everyone why you like them.', noun:'TV show'}
 };
@@ -61,6 +61,7 @@ async function showEditor(currentVersion) {
   selection = data[settings.field]; render();
   $('login').hidden = true; $('editor').hidden = false;
   $('ownerTools').hidden = account !== 'music';
+  if(account==='music')loadMC(currentVersion);
   $('passwordSettings').hidden = account === 'music';
   $('status').textContent = 'Search and add ' + settings.noun + 's, then publish your picks.';
 }
@@ -68,6 +69,7 @@ async function chooseAccount(next) {
   activeSearch?.abort(); account = next; const currentVersion = ++version;
   const settings = accounts[account]; selection = [];
   selectPane(false); $('ownerTools').hidden = true;
+  $('mcSettings').hidden=true; $('mcSettings').open=false; clearKey();
   $('login').hidden = false; $('editor').hidden = true; $('password').value = '';
   $('passwordSettings').hidden = true; $('passwordSettings').open = false;
   $('passwordForm').reset(); $('passwordStatus').textContent = '';
@@ -228,3 +230,28 @@ $('refreshWall').onclick = () => loadComments();
 $('moreComments').onclick = () => loadComments(true);
 const requestedAccount = new URLSearchParams(location.search).get('account');
 chooseAccount(Object.hasOwn(accounts, requestedAccount) ? requestedAccount : 'music');
+
+function clearKey(){$('botToken').value='';$('pairOutput').hidden=true}
+async function loadMC(v){
+ $('mcSettings').hidden=false;
+ try{
+ const d=await api('/api/minecraft',{action:'settings'});
+ if(v!==version)return;
+ $('announcement').value=d.notice; $('noticePath').value=d.link;
+ $('botInfo').textContent=d.ready?'Bot connected • '+d.channels.join(' + '):d.paired?'Bot paired. Waiting for a heartbeat.':'Pair the downstairs laptop to open applications.';
+ $('pairBot').textContent=d.paired?'[ replace pairing key ]':'[ create pairing key ]';
+ }catch(e){$('botInfo').textContent=e.message}
+}
+$('noticeForm').onsubmit=async e=>{
+ e.preventDefault();
+ try{await api('/api/minecraft',{action:'notice',notice:$('announcement').value.trim(),link:$('noticePath').value.trim()});
+ $('noticeResult').textContent='Saved. Refresh a public page to see the change.'}catch(e){$('noticeResult').textContent=e.message}
+};
+$('pairBot').onclick=async()=>{
+ if(!confirm('Create a new key? This disconnects any existing review bot until its key is updated.'))return;
+ try{const r=await api('/api/minecraft',{action:'pair'});
+ $('botToken').value=r.token;$('pairOutput').hidden=false;$('botToken').select();
+ $('botInfo').textContent='Key created. Paste it into the setup prompt, then reload here to check the connection.';
+ }catch(e){$('botInfo').textContent=e.message}
+};
+$('hideKey').onclick=clearKey;

@@ -8,7 +8,7 @@
 <title>admin • aidan.im</title>
 <link rel="stylesheet" href="/style.css?v=picks-1">
 <link rel="stylesheet" href="/admin.css?v=wall-1">
-<script src="/mu-admin.js?v=wall-2" defer></script>
+<script src="/mu-admin.js?v=mc-1" defer></script>
 </head>
 <body class="media-page admin-page">
 <main class="admin-shell">
@@ -39,6 +39,17 @@
 <button id="editPicks" type="button" aria-pressed="true">Music picks</button>
 <button id="editWall" type="button" aria-pressed="false">Comment wall</button>
 </div>
+<details id="mcSettings" hidden style="margin:12px 0 24px;border-block:1px solid #ffc2ef38;padding:16px 0">
+<summary style="cursor:pointer;font-weight:bold">Site announcement &amp; Minecraft applications</summary>
+<form class="admin-form" id="noticeForm" style="margin-top:18px">
+<label for="announcement">Sitewide announcement (clear to hide)</label><input id="announcement" maxlength="160" placeholder="Minecraft applications are open!">
+<label for="noticePath">Optional site link</label><input id="noticePath" maxlength="120" placeholder="/apply">
+<button type="submit">[ save announcement ]</button></form>
+<p id="noticeResult" role="status"></p>
+<h3>Discord reviewer bot</h3><p id="botInfo" class="hint"></p>
+<button id="pairBot" type="button">[ create pairing key ]</button>
+<div id="pairOutput" hidden><p>Copy this once into the laptop setup prompt. Keep it private.</p><input readonly id="botToken" aria-label="Pairing key" style="width:100%;padding:12px"><button type="button" id="hideKey">Hide key</button></div>
+</details>
 <div id="picksPane">
 <form id="find" class="search"><input id="query" placeholder="Search for a song" required maxlength="100" aria-label="Search for a song"><button type="submit">Search</button></form>
 <p class="hint" id="status" role="status">Search and add songs, then publish your picks.</p>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#21071e"><title>join the server • aidan.im</title>
+<meta name="description" content="Apply to play survival with friends on mc.aidan.im. Java and Bedrock share one world.">
+<meta name="referrer" content="no-referrer"><link rel="icon" href="/favicon.ico?v=clear-1">
+<link rel="stylesheet" href="/apply.css"><script defer src="/notice.js"></script><script defer src="/apply.js"></script>
+</head><body>
+<header><a href="/" class="brand">aidan.im</a><a href="/portfolio">← projects</a></header>
+<main>
+<section class="scene"><div class="copy"><p class="tag">✦ &nbsp; survival &nbsp; / &nbsp; java + bedrock</p><h1>join our<br>world<span>.</span></h1>
+<button type="button" id="copy" aria-label="Copy server address">mc.aidan.im <span>⧉</span></button></div></section>
+<section class="sheet">
+<div id="receipt" hidden><h2 id="title">application sent.</h2><p id="result" role="status"></p><p id="whyResult"></p><p>Save this private link to check your status for 30 days.</p><button id="saveLink" class="submit">Copy status link</button><p><a href="/apply">Back to the application</a></p></div>
+<div id="start"><h2>get whitelisted<span>.</span></h2>
+<p>Give us <strong>1–2 hours</strong> to review your application. We'll send the decision to the contact you choose.</p>
+<form id="join">
+<fieldset><legend>Which edition do you play?</legend><div class="pair">
+<label><input type="radio" name="edition" value="java" checked><span>Java</span></label>
+<label><input type="radio" name="edition" value="bedrock"><span>Bedrock</span></label></div></fieldset>
+<div class="pair identity"><label>First name or nickname<input required name="name" maxlength="40" autocomplete="given-name" placeholder="Aidan"></label>
+<label><span id="userLabel">Java username</span><input required name="username" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Exact capitalization"></label></div>
+<label>Why do you want to join?<textarea required rows="3" name="why" minlength="5" maxlength="600" placeholder="Tell us a little about what you'd like to do here."></textarea></label>
+<fieldset><legend>Where should we send your decision?</legend>
+<div class="pair"><label><input type="radio" name="via" value="email" checked><span>Email</span></label>
+<label><input type="radio" name="via" value="sms"><span>Text message</span></label></div></fieldset>
+<input name="contact" aria-label="Email address" type="email" required maxlength="180" autocomplete="email" placeholder="you@example.com">
+<small id="consent" hidden>By choosing text, you agree to receive an application update by SMS. Message and data rates may apply. Reply STOP to opt out.</small>
+<label class="trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+<small>Only reviewers see your answers. Your contact stays out of Discord and is used for this decision. Keep personal details out of your reason.</small>
+<button id="send" class="submit" disabled>Submit application <span>→</span></button>
+<div role="status" id="feedback">Checking availability…</div>
+</form><a id="previous" hidden>Check your last application →</a></div>
+</section></main></body></html>
