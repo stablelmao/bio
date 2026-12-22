@@ -111,8 +111,14 @@ def setup_game():
     icon=root/'server-icon.png'
     if any(x.is_symlink() for x in [base,base/'servers',root,p,icon]):
         sys.exit('Unexpected symlink. Check server directory.')
-    procs=subprocess.check_output(['docker','top','crafty','-eo','comm'],text=True)
-    if any(line.strip().startswith('java') for line in procs.splitlines()):
+    try:
+        procs=subprocess.check_output(['docker','top','crafty','-eo','pid,comm'],text=True)
+    except subprocess.CalledProcessError:
+        sys.exit('Could not check Crafty processes. Keep Docker and Crafty running and stop only Minecraft.')
+    rows=[line.split(None,1) for line in procs.splitlines() if line.strip()]
+    if len(rows)<2 or rows[0][0]!='PID' or any(len(row)!=2 or not row[0].isdigit() for row in rows[1:]):
+        sys.exit('Unexpected Docker process list. No changes made.')
+    if any(command.lower().startswith('java') for pid,command in rows[1:]):
         sys.exit('Stop Minecraft in Crafty first. Leave Crafty running.')
     with urlopen('https://'+zone+'/server-icon.png',timeout=20) as r:
         png=r.read(200000)
