@@ -103,6 +103,7 @@ public final class WarpKeys extends JavaPlugin implements Listener {
         }
     }
     @Override public boolean onCommand(CommandSender sender,Command command,String name,String[] args){
+        if(command.getName().equalsIgnoreCase("wkrole"))return change(sender,args);
         if(sender instanceof Player p && p.hasPermission("essentials.warp.list")){
             Board b=new Board(); b.draw(p);p.openInventory(b.inv);
         }else ((Audience)sender).sendMessage(pink("You need access to the warp list."));
@@ -156,12 +157,13 @@ public final class WarpKeys extends JavaPlugin implements Listener {
         ADMIN("◆ Admin",0xff3864,0xffb6d9),
         MODERATOR("✧ Mod",0x2eead5,0xb6ffbe),
         VIP("✶ VIP",0xff9f38,0xfff7a4),
+        BOOSTER("✦ Booster",0x76ddff,0xe084ff),
         MEMBER("• Member",0xaa94ff,0xffa6e7);
         final String title;final int a,b;
         Rank(String t,int x,int y){title=t;a=x;b=y;}
     }
     private final Map<UUID,Component> chatRanks=new ConcurrentHashMap<>();
-    private UUID founder;
+
     private double phase;
     private boolean tabError;
     private static int rgb(int a,int b,double t){
@@ -180,19 +182,72 @@ public final class WarpKeys extends JavaPlugin implements Listener {
         }
         return c;
     }
-    private Rank rank(Player p){
-        if(p.getUniqueId().equals(founder))return Rank.OWNER;
+    private static final Set<String> STAFF=Set.of("owner","admin","moderator","mod");
+    private static final String TOKEN="%aidan_roles%";
+    private final Map<UUID,String> frames=new ConcurrentHashMap<>();
+    private Object placeholders;
+    private Class<?> placeholderType;
+    static List<Rank> select(Set<String> groups){
+        List<Rank> result=new ArrayList<>();
+        if(groups.contains("owner"))result.add(Rank.OWNER);
+        else if(groups.contains("admin"))result.add(Rank.ADMIN);
+        else if(groups.contains("moderator")||groups.contains("mod"))result.add(Rank.MODERATOR);
+        if(groups.contains("vip"))result.add(Rank.VIP);
+        if(groups.contains("booster"))result.add(Rank.BOOSTER);
+        return result.isEmpty()?List.of(Rank.MEMBER):result;
+    }
+    private List<Rank> ranks(Player p){
         var u=LuckPermsProvider.get().getUserManager().getUser(p.getUniqueId());
-        if(u==null)return Rank.MEMBER;
+        if(u==null)return List.of(Rank.MEMBER);
         Set<String> groups=new HashSet<>();
         for(var g:u.getInheritedGroups(u.getQueryOptions()))groups.add(g.getName().toLowerCase(Locale.ROOT));
-        if(groups.contains("owner"))return Rank.OWNER;
-        if(groups.contains("admin"))return Rank.ADMIN;
-        if(groups.contains("moderator")||groups.contains("mod"))return Rank.MODERATOR;
-        if(groups.contains("vip"))return Rank.VIP;
-        return Rank.MEMBER;
+        return select(groups);
     }
-    private boolean editor(Player p){Rank r=rank(p);return r==Rank.OWNER||r==Rank.ADMIN;}
+    private boolean editor(Player p){Rank r=ranks(p).getFirst();return r==Rank.OWNER||r==Rank.ADMIN;}
+    private boolean change(CommandSender sender,String[] args){
+        if(!(sender instanceof ConsoleCommandSender))return true;
+        if(args.length!=2){getLogger().info("wkrole <online player> owner|admin|moderator|nostaff|vip|novip|booster|nobooster|clear");return true;}
+        Player p=getServer().getPlayerExact(args[0]);
+        if(p==null){getLogger().warning("Player must be online.");return true;}
+        String action=args[1].toLowerCase(Locale.ROOT);
+        Set<String> replace=switch(action){
+            case "owner","admin","moderator","nostaff"->STAFF;
+            case "vip","novip"->Set.of("vip");
+            case "booster","nobooster"->Set.of("booster");
+            case "clear"->Set.of("owner","admin","moderator","mod","vip","booster");
+            default->Set.of();
+        };
+        if(replace.isEmpty()){getLogger().warning("Unknown role.");return true;}
+        var lp=LuckPermsProvider.get();
+        boolean add=replace.contains(action);
+        if(add&&lp.getGroupManager().getGroup(action)==null){getLogger().warning("Group not ready.");return true;}
+        var user=lp.getUserManager().getUser(p.getUniqueId());
+        if(user==null)return true;
+        var data=user.data();
+        data.clear(n->n instanceof net.luckperms.api.node.types.InheritanceNode g && n.getValue() && n.getContexts().isEmpty() && replace.contains(g.getGroupName()));
+        if(add)data.add(net.luckperms.api.node.types.InheritanceNode.builder(action).build());
+        lp.getUserManager().saveUser(user).whenComplete((v,ex)->{
+            if(ex!=null)getLogger().warning("Role save failed: "+ex);
+            else getLogger().info("Role change saved for "+args[0]+": "+action);
+        });
+        return true;
+    }
+    private void sidebar(){
+        if(!getServer().getPluginManager().isPluginEnabled("TAB"))return;
+        try{
+            Class<?> api=Class.forName("me.neznamy.tab.api.TabAPI");
+            var getter=api.getMethod("getPlaceholderManager");
+            Object manager=getter.invoke(api.getMethod("getInstance").invoke(null));
+            var uuid=Class.forName("me.neznamy.tab.api.TabPlayer").getMethod("getUniqueId");
+            java.util.function.Function<Object,String> fn=player->{
+                try{return frames.getOrDefault((UUID)uuid.invoke(player),"Member");}
+                catch(ReflectiveOperationException ex){return "Member";}
+            };
+            placeholderType=getter.getReturnType();
+            placeholderType.getMethod("registerPlayerPlaceholder",String.class,int.class,java.util.function.Function.class).invoke(manager,TOKEN,500,fn);
+            placeholders=manager;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){getLogger().warning("TAB role placeholder unavailable: "+ex);}
+    }
     private static String animated(Rank r,double offset){
         StringBuilder s=new StringBuilder();
         for(int i=0;i<r.title.length();i++){
@@ -228,9 +283,16 @@ public final class WarpKeys extends JavaPlugin implements Listener {
     private void animate(){
         phase=(phase+.36)%(2*Math.PI);
         for(Player p:getServer().getOnlinePlayers()){
-            Rank r=rank(p);
-            chatRanks.put(p.getUniqueId(),paint(r.title+" ",r.a,r.b,phase));
-            if(!tab(p,animated(r,phase)))p.playerListName(paint(r.title+" ",r.a,r.b,phase).append(p.displayName()));
+            Component prefix=Component.empty();
+            StringBuilder frame=new StringBuilder();
+            for(Rank r:ranks(p)){
+                prefix=prefix.append(paint(r.title+" ",r.a,r.b,phase));
+                frame.append(animated(r,phase));
+            }
+            String value=frame.toString();
+            frames.put(p.getUniqueId(),value);
+            chatRanks.put(p.getUniqueId(),prefix);
+            if(!tab(p,value))p.playerListName(prefix.append(p.displayName()));
         }
     }
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
@@ -240,12 +302,11 @@ public final class WarpKeys extends JavaPlugin implements Listener {
         var previous=e.renderer();
         e.renderer((sender,display,message,viewer)->previous.render(sender,prefix.append(display),message,viewer));
     }
-    @EventHandler public void quit(PlayerQuitEvent e){chatRanks.remove(e.getPlayer().getUniqueId());}
+    @EventHandler public void quit(PlayerQuitEvent e){frames.remove(e.getPlayer().getUniqueId());chatRanks.remove(e.getPlayer().getUniqueId());}
     private void setup(){
-        String owner=getConfig().getString("owner-uuid","");
-        if(!owner.isBlank())founder=UUID.fromString(owner);
+        sidebar();
         var groups=LuckPermsProvider.get().getGroupManager();
-        for(String g:List.of("owner","admin","moderator","vip")){
+        for(String g:List.of("owner","admin","moderator","vip","booster")){
             if(groups.getGroup(g)==null)groups.createAndLoadGroup(g).exceptionally(ex->{getLogger().warning("Could not create "+g+": "+ex);return null;});
         }
         getServer().getPluginManager().registerEvents(this,this);
@@ -256,6 +317,8 @@ public final class WarpKeys extends JavaPlugin implements Listener {
             if(p.getOpenInventory().getTopInventory().getHolder() instanceof Board)p.closeInventory();
             if(!tab(p,null))p.playerListName(null);
         }
+        if(placeholders!=null)try{placeholderType.getMethod("unregisterPlaceholder",String.class).invoke(placeholders,TOKEN);}catch(ReflectiveOperationException ignored){}
+        frames.clear();
         chatRanks.clear();
     }
 
@@ -351,11 +414,11 @@ def prepare(tmp):
     grab('https://repo.maven.apache.org/maven2/net/luckperms/api/5.4/api-5.4.jar',build/'lp.jar','086e3971ea63c0b5ad567881b2dfd955acbbffa24fe85ceac8abf54b114ce986')
     grab('https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.0.2/annotations-26.0.2.jar',build/'ann.jar','2037be378980d3ba9333e97955f3b2cde392aa124d04ca73ce2eee6657199297')
     grab('https://repo.maven.apache.org/maven2/com/google/guava/guava/33.4.8-jre/guava-33.4.8-jre.jar',build/'guava.jar','f3d7f57f67fd622f4d468dfdd692b3a5e3909246c28017ac3263405f0fe617ed')
-    (tmp/'founder').write_text(sys.argv[1])
+
     (build/'WarpKeys.java').write_text(SOURCE)
     subprocess.run(['sudo','docker','run','--rm','--network=none','--user',f'{os.getuid()}:{os.getgid()}','-v',str(build)+':/build','-w','/build','--entrypoint','javac',MAVEN,'-proc:none','-cp','ann.jar:guava.jar:lp.jar:ess.jar:paper.jar:api.jar:key.jar:text-minimessage.jar','-d','.','WarpKeys.java'],check=True)
     with zipfile.ZipFile(tmp/'warpkeys.jar','w') as z:
-        z.writestr('plugin.yml',"name: WarpKeys\nversion: '2.0'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials, LuckPerms]\nsoftdepend: [TAB, DeluxeMenus]\ncommands:\n  warpboard:\n    description: View live Essentials warps\n")
+        z.writestr('plugin.yml',"name: WarpKeys\nversion: '3.0'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials, LuckPerms]\nsoftdepend: [TAB, DeluxeMenus]\ncommands:\n  wkrole:\n    description: Console role management\n    permission: warpkeys.console\n  warpboard:\n    description: View live Essentials warps\n")
         for f in (build/'im/aidan').glob('*.class'):z.write(f,f.relative_to(build))
 def plugin_name(p):
     with zipfile.ZipFile(p) as z:
@@ -390,7 +453,7 @@ def install(root,tmp,backup):
     def dump(data):return yaml.safe_dump(data,allow_unicode=True,sort_keys=False).encode()
     cfg=plugins/'WarpKeys/config.yml'
     conf=read(cfg)
-    conf['owner-uuid']=str(uuid.UUID((tmp/'founder').read_text().strip()))
+    conf.pop('owner-uuid',None)
     files[cfg]=dump(conf)
     commands=root/'commands.yml'
     data=read(commands)
@@ -404,6 +467,36 @@ def install(root,tmp,backup):
                 if k.endswith('click_commands') and isinstance(v,list):
                     item[k]=[c for line in v for c in (['[close]','[player] warpboard'] if str(line).strip().lower() in ('[openguimenu] aidanwarps','[player] aidanwarps') else [line])]
         files[menu]=dump(data)
+    tab=plugins/'TAB/config.yml'
+    if tab.exists():
+        data=read(tab)
+        board=data.setdefault('scoreboard',{})
+        boards=board.setdefault('scoreboards',{})
+        if not boards:
+            boards['aidan']={'title':'&#ff82ce&laidan.im','lines':['&f%player%','%aidan_roles%','&7mc.aidan.im']}
+        board['enabled']=True
+        for name,entry in boards.items():
+            lines=entry.get('lines',[])
+            if not isinstance(lines,list):continue
+            found=False
+            for j,line in enumerate(lines):
+                if not isinstance(line,str):continue
+                if '%aidan_roles%' in line:
+                    found=True
+                    continue
+                pattern=r'(?i)%(?:group|rank|luckperms_(?:primary_group_name|primary_group|prefix|groups)|vault_(?:group|prefix)|tabprefix|permissionsex_prefix)%'
+                if re.search(pattern,line):
+                    lines[j]=re.sub(pattern,'%aidan_roles%',line)
+                    found=True
+                elif re.search(r'(?i)(?:role|rank|ʀᴀɴᴋ|ʀᴏʟᴇ)s?\s*[:»›]',line):
+                    lines[j]='&fRoles &8› %aidan_roles%'
+                    found=True
+            if not found:
+                require(len(lines)<15,'TAB scoreboard full. Put %aidan_roles% on the role line in '+name+' and rerun.')
+                lines.insert(min(1,len(lines)),'%aidan_roles%')
+            entry['lines']=lines
+        files[tab]=dump(data)
+    else:print('TAB config missing. Sidebar requires TAB.')
     to_move=[p for k in targets for p in old.get(k,[])]
     for k in jars:
         path=plugins/(k+'.jar')
@@ -413,7 +506,7 @@ def install(root,tmp,backup):
     backup.mkdir(mode=0o700,parents=True)
     print('Backup:',backup,flush=True)
     with tarfile.open(backup/'before.tar','w') as archive:
-        for p in [*to_move,plugins/'WarpKeys',commands,menu]:
+        for p in [*to_move,plugins/'WarpKeys',commands,menu,tab]:
             if p.exists():archive.add(p,arcname=str(p.relative_to(root)))
     if os.geteuid()==0:stopped()
     moved=backup/'disabled'
@@ -460,7 +553,7 @@ def main():
     roots=[Path(p).parent for p in subprocess.check_output(['sudo','find',str(base),'-mindepth','2','-maxdepth','2','-name','server.properties','-type','f'],text=True).splitlines()]
     require(len(roots)==1,'Expected exactly one Crafty Minecraft instance.')
     stopped()
-    require(len(sys.argv)==2,'Supply the owner UUID.')
+
     if subprocess.call(['/usr/bin/python3','-I','-c','import yaml'],stderr=subprocess.DEVNULL):
         subprocess.run(['sudo','apt-get','install','-y','python3-yaml'],check=True)
     with tempfile.TemporaryDirectory() as d:
