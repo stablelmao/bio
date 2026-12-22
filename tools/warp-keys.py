@@ -153,12 +153,12 @@ public final class WarpKeys extends JavaPlugin implements Listener {
     }
 
     private enum Rank{
-        OWNER("♛",0xff43b4,0xffec9c),
-        ADMIN("◆",0xff3864,0xffb6d9),
-        MODERATOR("✧",0x2eead5,0xb6ffbe),
+        OWNER("Owner",0xff43b4,0xffec9c),
+        ADMIN("Admin",0xff3864,0xffb6d9),
+        MODERATOR("Moderator",0x2eead5,0xb6ffbe),
         VIP("✶",0xff9f38,0xfff7a4),
         BOOSTER("✦",0x76ddff,0xe084ff),
-        MEMBER("•",0xaa94ff,0xffa6e7);
+        MEMBER("Member",0xaa94ff,0xffa6e7);
         final String title;final int a,b;
         Rank(String t,int x,int y){title=t;a=x;b=y;}
     }
@@ -240,19 +240,19 @@ public final class WarpKeys extends JavaPlugin implements Listener {
             Object manager=getter.invoke(api.getMethod("getInstance").invoke(null));
             var uuid=Class.forName("me.neznamy.tab.api.TabPlayer").getMethod("getUniqueId");
             java.util.function.Function<Object,String> fn=player->{
-                try{return frames.getOrDefault((UUID)uuid.invoke(player),"•");}
-                catch(ReflectiveOperationException ex){return "•";}
+                try{return frames.getOrDefault((UUID)uuid.invoke(player),"Member");}
+                catch(ReflectiveOperationException ex){return "Member";}
             };
             placeholderType=getter.getReturnType();
             placeholderType.getMethod("registerPlayerPlaceholder",String.class,int.class,java.util.function.Function.class).invoke(manager,TOKEN,500,fn);
             placeholders=manager;
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){getLogger().warning("TAB role placeholder unavailable: "+ex);}
     }
-    private static int symbolColor(Rank r,double phase){
-        return rgb(r.a,r.b,.5-.5*Math.cos(phase+.85*r.ordinal()));
+    private static int roleColor(Rank r,double phase,int index){
+        return rgb(r.a,r.b,.5-.5*Math.cos(phase+.85*r.ordinal()+Math.PI*index/Math.max(1,r.title.length()-1)));
     }
-    private static String animated(Rank r,int color){
-        return "&#"+Integer.toHexString(0x1000000|color).substring(1)+r.title+" &f";
+    private static String animated(char glyph,int color){
+        return "&#"+Integer.toHexString(0x1000000|color).substring(1)+glyph;
     }
     private boolean tab(Player p,String value){
         if(tabError||!getServer().getPluginManager().isPluginEnabled("TAB"))return false;
@@ -284,9 +284,14 @@ public final class WarpKeys extends JavaPlugin implements Listener {
             Component prefix=Component.empty();
             StringBuilder frame=new StringBuilder();
             for(Rank r:ranks(p)){
-                int color=symbolColor(r,phase);
-                prefix=prefix.append(label(r.title+" ",color));
-                frame.append(animated(r,color));
+                for(int i=0;i<r.title.length();i++){
+                    int color=roleColor(r,phase,i);
+                    char glyph=r.title.charAt(i);
+                    prefix=prefix.append(label(String.valueOf(glyph),color));
+                    frame.append(animated(glyph,color));
+                }
+                prefix=prefix.append(Component.space());
+                frame.append(" &f");
             }
             String value=frame.toString();
             frames.put(p.getUniqueId(),value);
@@ -417,7 +422,7 @@ def prepare(tmp):
     (build/'WarpKeys.java').write_text(SOURCE)
     subprocess.run(['sudo','docker','run','--rm','--network=none','--user',f'{os.getuid()}:{os.getgid()}','-v',str(build)+':/build','-w','/build','--entrypoint','javac',MAVEN,'-proc:none','-cp','ann.jar:guava.jar:lp.jar:ess.jar:paper.jar:api.jar:key.jar:text-minimessage.jar','-d','.','WarpKeys.java'],check=True)
     with zipfile.ZipFile(tmp/'warpkeys.jar','w') as z:
-        z.writestr('plugin.yml',"name: WarpKeys\nversion: '3.1'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials, LuckPerms]\nsoftdepend: [TAB, DeluxeMenus]\ncommands:\n  wkrole:\n    description: Console role management\n    permission: warpkeys.console\n  warpboard:\n    description: View live Essentials warps\n")
+        z.writestr('plugin.yml',"name: WarpKeys\nversion: '3.2'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials, LuckPerms]\nsoftdepend: [TAB, DeluxeMenus]\ncommands:\n  wkrole:\n    description: Console role management\n    permission: warpkeys.console\n  warpboard:\n    description: View live Essentials warps\n")
         for f in (build/'im/aidan').glob('*.class'):z.write(f,f.relative_to(build))
 def plugin_name(p):
     with zipfile.ZipFile(p) as z:
