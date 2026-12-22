@@ -1,4 +1,4 @@
-import { get,put,head,del } from '@vercel/blob';
+import { get,put,head } from '@vercel/blob';
 import { createHash,createHmac,randomBytes,timingSafeEqual } from 'node:crypto';
 import { ownerSignedIn } from '../lib/owner-session.mjs';
 
@@ -9,46 +9,6 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Contro
 const fail=(error,status=400)=>{throw Object.assign(new Error(error),{http:status})};
 const str=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
 const isReady=c=>!!c.last && Date.now()-c.last<300000;
-let tested=false;
-async function verifyQueue(){
- if(tested||Date.now()>1797908400000)return;
- tested=true;
- const path='mc/test-'+random()+'.json',key=random(),botId='1234567890123456789';
- let phase='seed',created=false;
- try{
-   const opts={access:'private',addRandomSuffix:false,contentType:'application/json'};
-   const seed=JSON.stringify({items:[],padding:'x'.repeat(1500)});
-   await put(path,seed,opts);
-   created=true;
-   const first=await get(path,{access:'private',useCache:false});
-   await new Response(first.stream).text();
-   const h=await head(path);
-   const fmt=t=>t.replace(/[a-fA-F0-9]{5,}/g,'#').slice(0,65);
-   console.log('MC test tags',fmt(first.blob.etag),fmt(h.etag),first.blob.etag===h.etag);
-   try{await put(path,seed,{...opts,allowOverwrite:true,ifMatch:first.blob.etag});console.log('MC old write passed')}
-   catch(e){console.log('MC old write failed',e.constructor.name)}
-   const api=makeHandler({
-     head:()=>head(path),
-     get:(p,o)=>p===config?{blob:{etag:'mock'},statusCode:200,stream:JSON.stringify({key:sha(key),last:Date.now(),botId,channels:['email']})}:get(path,o),
-     put:(p,v,o)=>{if(p!==queue)throw Error('Unexpected path');return put(path,v,o)}
-   });
-   async function call(action,args){
-     phase=action;
-     const r=await api(new Request('https://aidan.im/api/minecraft',{method:'POST',headers:{origin:'https://aidan.im',authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify({action,...args})}));
-     if(!r.ok)throw Error('test '+r.status);
-     return r.json();
-   }
-   const {secret}=await call('apply',{name:'Test',username:'Test123',why:'Storage check',edition:'java',via:'email',contact:'test@example.org'});
-   const {items}=await call('bot/poll',{botId,channels:['email']});
-   const id=items[0].id,message=botId;
-   const {receipt}=await call('bot/posted',{id,message,localReceipt:true});
-   await call('bot/decision',{id,message,receipt,yes:true});
-   await call('bot/confirmed',{id});
-   await call('bot/done',{id});
-   console.log('MC isolated flow result',(await call('status',{secret})).state);
- }catch(e){console.error('MC test failed',phase,e.constructor.name)}
- finally{if(created)await del(path).catch(()=>{})}
-}
 export function makeHandler(db){
  async function read(path){
    const r=await db.get(path,{access:'private',useCache:false});
@@ -89,7 +49,7 @@ export function makeHandler(db){
   try{
    const c=(await read(config)).data;
    const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:(c.channels||[]).filter(v=>v==='email'||v==='discord')};
-   if(req.method==='GET'){await verifyQueue();return reply(pub)}
+   if(req.method==='GET')return reply(pub);
    if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))fail('JSON required.',415);
    if(Number(req.headers.get('content-length'))>6000)fail('Request too large.',413);
    const text=await req.text();
