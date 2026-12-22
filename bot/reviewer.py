@@ -94,8 +94,18 @@ async def decide(i,ident,message,yes,reason=''):
         await site('decision',id=ident,message=message,yes=yes,reason=reason)
     except Exception:
         return await i.followup.send('Already handled or unavailable. Check the review message.',ephemeral=True)
-    await i.followup.send('Checking the whitelist…' if yes else 'Denial saved. No whitelist change.',ephemeral=True)
-    asyncio.create_task(tick())
+    receipt = ('Approval saved. See the review card for whitelist status.' if yes
+               else 'Denial saved. No whitelist change.')
+    try:
+        await i.edit_original_response(content=receipt)
+    except discord.HTTPException:
+        pass
+    result = await tick(ident)
+    if result:
+        try:
+            await i.edit_original_response(content=result)
+        except discord.HTTPException:
+            pass
 
 class Denial(discord.ui.Modal,title='Why are you declining?'):
     reason=discord.ui.TextInput(label='Reason shown to applicant',style=discord.TextStyle.paragraph,min_length=1,max_length=400)
@@ -129,6 +139,7 @@ async def process(ch,r):
     async def update(text):
         try:await msg.edit(content=text,view=None)
         except discord.HTTPException:pass
+        return text
     if r['state']=='adding':
         if time.time()<cooldown.get(ident,0):return
         cooldown[ident]=time.time()+300
@@ -137,7 +148,7 @@ async def process(ch,r):
             print('Whitelist check:',type(exc).__name__,flush=True)
             ok=False
         if not ok:
-            await update('Whitelist not confirmed. Check the username, Crafty command permission and server console. Retrying in 5 minutes.')
+            return await update('Whitelist not confirmed. Check the username, Crafty command permission and server console. Retrying in 5 minutes.')
             return
         await site('confirmed',id=ident)
         r['state']='approved'
@@ -149,16 +160,17 @@ async def process(ch,r):
         try:await notify(r)
         except Exception as exc:
             cooldown[ident]=time.time()+1800
-            await update(label+' • Notification failed. Check DM privacy or mail settings. Retrying in 30 minutes.')
+            result=await update(label+' • Notification failed. Check DM privacy or mail settings. Retrying in 30 minutes.')
             print('Notification:',type(exc).__name__,flush=True)
-            return
+            return result
         sent.touch(mode=0o600)
-    await update(label+' • Notification submitted.')
+    result=await update(label+' • Notification submitted.')
     await site('done',id=ident)
     sent.unlink(missing_ok=True)
     cooldown.pop(ident,None)
+    return result
 
-async def tick():
+async def tick(target=None):
     async with lock:
         try:
             ch=bot.get_channel(cfg['channel'])
@@ -169,7 +181,10 @@ async def tick():
             channels=(['email'] if cfg.get('spacemail_password') else [])+['discord']
             rows=(await site('poll',channels=channels,botId=str(bot.user.id)))['items']
             for r in rows:
-                try:await process(ch,r)
+                if target is not None and r['id']!=target:continue
+                try:
+                    result=await process(ch,r)
+                    if target is not None:return result
                 except Exception as e:print('Request error:',type(e).__name__,flush=True)
         except Exception as e:
             print('Check channel privacy, role, bot access and pairing key:',type(e).__name__,flush=True)

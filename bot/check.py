@@ -39,6 +39,15 @@ async def tests():
     from unittest.mock import AsyncMock
     assert r.intents.dm_messages and not r.intents.message_content
     r.site=AsyncMock()
+    i.channel_id=234
+    i.response=AsyncMock()
+    i.edit_original_response=AsyncMock()
+    with patch.object(r,'tick',new=AsyncMock(return_value='Whitelisted • Notification submitted.')) as work:
+        await r.decide(i,'test','555',True)
+        work.assert_awaited_once_with('test')
+        assert 'Approval saved' in i.edit_original_response.await_args_list[0].kwargs['content']
+        assert i.edit_original_response.await_args.kwargs['content']=='Whitelisted • Notification submitted.'
+    r.site.reset_mock()
     r.tick=AsyncMock()
     author=fake(id=123456789012345678,name='abc.123',bot=False)
     incoming=fake(author=author,guild=object(),content='e'*24,channel=fake(send=AsyncMock()))
@@ -67,10 +76,10 @@ async def tests():
         async def edit(**kw):pass
         r.site,r.notify,r.whitelist=site,notify,whitelist
         ch=fake(get_partial_message=lambda mid:fake(edit=edit))
-        await r.process(ch,j)
+        assert 'not confirmed' in await r.process(ch,j)
         assert events==['whitelist']
         events.clear();r.cooldown.clear()
-        await r.process(ch,b)
+        assert 'Whitelisted' in await r.process(ch,b)
         assert events==['whitelist','confirmed','notify','done']
         events.clear()
         await r.process(ch,dict(j,state='denied',reason='review'))
