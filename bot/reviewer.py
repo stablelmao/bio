@@ -128,11 +128,27 @@ def review(r,status=None):
     e.set_footer(text=(status.partition(' • ')[2] or 'Review in progress') if status else 'Approve adds this player to the whitelist. Decline asks for a reason.')
     return e,v
 
+def receipt_file(ident):
+    return HOME/('card-'+hashlib.sha256(ident.encode()).hexdigest()+'.json')
+
+def save_card(path,data):
+    tmp=path.with_suffix('.tmp')
+    with tmp.open('w') as f:
+        os.fchmod(f.fileno(),0o600)
+        json.dump(data,f)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
 async def decide(i,ident,message,yes,reason=''):
     if not allowed(i):return await i.response.send_message(embed=card('reviewers only.','You need the reviewer role to decide applications.',LILAC),ephemeral=True)
     await i.response.defer(ephemeral=True,thinking=True)
     try:
-        await site('decision',id=ident,message=message,yes=yes,reason=reason)
+        path=receipt_file(ident)
+        data=json.loads(path.read_text()) if path.exists() else {}
+        if data and data.get('message')!=message:
+            raise ValueError('Different review card')
+        await site('decision',id=ident,message=message,yes=yes,reason=reason,receipt=data.get('receipt',''))
     except Exception:
         return await i.edit_original_response(embed=card('review unavailable.','Check the review card. Someone may have handled this already.',LILAC))
     receipt = ('Approval saved. See the review card for whitelist status.' if yes
@@ -167,14 +183,22 @@ async def on_interaction(i):
 
 async def process(ch,r):
     ident=r['id']
+    path=receipt_file(ident)
     if not r.get('message'):
-        embed,v=review(r)
-        msg=await ch.send(embed=embed,view=v)
-        try:await site('posted',id=ident,message=str(msg.id))
-        except Exception:
-            await msg.edit(content='Delivery interrupted. A new request will follow.',view=None,embed=None)
-            raise
+        if path.exists():
+            data=json.loads(path.read_text())
+            if data.get('receipt'):return
+        else:
+            embed,v=review(r)
+            msg=await ch.send(embed=embed,view=v)
+            data={'message':str(msg.id)}
+            save_card(path,data)
+        response=await site('posted',id=ident,message=data['message'],localReceipt=True)
+        if response.get('receipt'):
+            data['receipt']=response['receipt']
+            save_card(path,data)
         return
+    path.unlink(missing_ok=True)
     if r['state']=='pending':return
     msg=ch.get_partial_message(int(r['message']))
     async def update(text):
@@ -227,7 +251,7 @@ async def tick(target=None):
                 try:
                     result=await process(ch,r)
                     if target is not None:return result
-                except Exception as e:print('Request error:',type(e).__name__,flush=True)
+                except Exception as e:print('Request error:',type(e).__name__,getattr(e,'status',''),flush=True)
             if target is None:
                 for intro in batch.get('intros',[]):
                     try:await introduce(ch.guild,intro)

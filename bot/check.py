@@ -97,6 +97,19 @@ async def tests():
         async def edit(**kw):pass
         r.site,r.notify,r.whitelist=site,notify,whitelist
         ch=fake(get_partial_message=lambda mid:fake(edit=edit))
+        pending=dict(j,state='pending',message=None)
+        channel=fake(send=AsyncMock(return_value=fake(id=1234567890123456789)))
+        post=AsyncMock(side_effect=[RuntimeError('503'),{'receipt':'a'*64}])
+        with patch.object(r,'site',post):
+            try:await r.process(channel,pending)
+            except RuntimeError as exc:assert str(exc)=='503'
+            else:raise AssertionError('Expected simulated failure')
+            await r.process(channel,pending)
+            await r.process(channel,pending)
+            channel.send.assert_awaited_once()
+            assert post.await_count==2 and post.await_args_list[0]==post.await_args_list[1]
+            assert json.loads(r.receipt_file(j['id']).read_text())['receipt']=='a'*64
+        print('Interrupted confirmation retried without reposting.')
         assert 'not confirmed' in await r.process(ch,j)
         assert events==['whitelist']
         events.clear();r.cooldown.clear()
