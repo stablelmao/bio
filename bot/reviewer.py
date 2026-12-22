@@ -47,15 +47,53 @@ async def whitelist(r):
         if listed(r): return True
     return False
 
+ART='https://aidan.im/mc-'
+PINK=0xff8de9
+LILAC=0xc7a1ff
+
+def card(title,description='',color=PINK,hero=False):
+    e=discord.Embed(title=title,description=description or None,color=color)
+    e.set_author(name='aidan.im  /  survival',icon_url=ART+'avatar.png',url='https://aidan.im/apply')
+    if hero:e.set_image(url=ART+'banner.png')
+    return e
+
+def clean(s):
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(s,ignore_links=False)).replace('://',':\u200b//')
+
+def decision(r):
+    ok=r['state']=='approved'
+    bed=r['edition']=='bedrock'
+    edition=r['edition'].title()
+    if ok:
+        steps='Play → Servers → Add Server' if bed else 'Multiplayer → Add Server'
+        e=card('you’re in! ✦',f"Welcome, {clean(r['name'])}! We whitelisted `{r['username']}`.\n\nOpen **{edition} Edition** and choose **{steps}**.",hero=True)
+        e.add_field(name='Server address',value='`mc.aidan.im`')
+        if bed:e.add_field(name='Port',value='`19132`')
+        e.set_footer(text='See you in survival!')
+    else:
+        e=card('application declined.',f"Thanks for applying, {clean(r['name'])}. We couldn’t approve `{r['username']}` this time.",LILAC,True)
+        e.add_field(name='From the reviewers',value=clean(r['reason']),inline=False)
+        e.set_footer(text='Questions? Email contact@aidan.im')
+    return e
+
+async def introduce(guild,r):
+    await site('intro',id=r['id'])
+    route=discord.http.Route('GET','/guilds/{guild_id}/members/search',guild_id=guild.id)
+    matches=await bot.http.request(route,params={'query':r['contact'],'limit':100})
+    ids=[int(m['user']['id']) for m in matches if not m['user'].get('bot') and m['user']['username'].casefold()==r['contact']]
+    if len(ids)!=1:return
+    user=await bot.fetch_user(ids[0])
+    if user.bot or user.name.casefold()!=r['contact']:return
+    e=card('one last step.',"Did you just apply to **mc.aidan.im**? Reply here with the **code on your application page** within 30 minutes. We’ll send your decision here.",hero=True)
+    e.set_footer(text='Didn’t apply? Ignore this message. Never send a password or a Discord login code.')
+    await user.send(embed=e)
+
 async def notify(r):
-    if r['state']=='approved':
-        body='mc.aidan.im: You’re whitelisted! Join mc.aidan.im'+(' on Bedrock port 19132.' if r['edition']=='bedrock' else ' on Java.')
-    else:body='mc.aidan.im: Your application was declined. Reason: '+r['reason']
-    if r['via']=='email':return await asyncio.to_thread(submit,cfg,r['contact'],body)
+    if r['via']=='email':return await asyncio.to_thread(submit,cfg,r['contact'],r)
     if r['via']!='discord' or not re.fullmatch(r'\d{15,22}',r['contact']):
         raise ValueError('No verified Discord recipient')
     recipient=await bot.fetch_user(int(r['contact']))
-    await recipient.send(discord.utils.escape_markdown(body),allowed_mentions=discord.AllowedMentions.none())
+    await recipient.send(embed=decision(r),allowed_mentions=discord.AllowedMentions.none())
 
 @bot.event
 async def on_message(message):
@@ -66,44 +104,47 @@ async def on_message(message):
         await site('link',code=code,user=str(message.author.id),username=message.author.name.lower())
     except aiohttp.ClientResponseError as exc:
         if exc.status in (400,409):
-            await message.channel.send('Check the code and your @username. Codes expire in 30 minutes and work once. Check your status link for an existing application.')
+            await message.channel.send(embed=card('couldn’t confirm.', 'Check the code and your @username. Codes expire in 30 minutes and work once. Check your status link for an existing application.',LILAC))
             return
         raise
-    await message.channel.send('Discord confirmed! Your application is ready for review. Expect a decision here in 1–2 hours.')
+    await message.channel.send(embed=card('application sent! ✦','Your Discord is connected. Give us **1–2 hours** to review your application. We’ll DM you here.'))
     await tick()
 
 def allowed(i):
     return (i.channel_id==cfg['channel'] and i.guild is not None and
             any(x.id==cfg['role'] for x in getattr(i.user,'roles',[])))
 
-def review(r):
+def review(r,status=None):
     v=discord.ui.View(timeout=None)
     for word,color in [('Yes',discord.ButtonStyle.success),('No',discord.ButtonStyle.danger)]:
-        v.add_item(discord.ui.Button(label=word,style=color,custom_id='mc:'+word+':'+r['id']))
-    e=discord.Embed(title='Whitelist request • '+r['edition'].title(),color=0xff8de9)
-    e.add_field(name='Player',value=discord.utils.escape_markdown(r['name']))
-    e.add_field(name='Exact username',value='«'+discord.utils.escape_markdown(r['username'])+'»')
-    e.add_field(name='Why they want to join',value=discord.utils.escape_markdown(r['why']),inline=False)
-    e.set_footer(text='Yes adds this account. No asks for a reason.')
+        v.add_item(discord.ui.Button(label="Approve" if word=="Yes" else "Decline",style=color,custom_id='mc:'+word+':'+r['id']))
+    e=card('new application.' if not status else status.split(' • ')[0],color=LILAC if r['state']=='denied' else PINK)
+    e.add_field(name=r['edition'].title()+' account',value='`'+r['username']+'`')
+    e.add_field(name='First name',value=clean(r['name']))
+    why=clean(r['why'])
+    e.add_field(name='Why they want to join',value=why[:1024],inline=False)
+    if len(why)>1024:e.add_field(name='Continued',value=why[1024:],inline=False)
+    if r.get('reason'):e.add_field(name='Decision note',value=clean(r['reason']),inline=False)
+    e.set_footer(text=(status.partition(' • ')[2] or 'Review in progress') if status else 'Approve adds this player to the whitelist. Decline asks for a reason.')
     return e,v
 
 async def decide(i,ident,message,yes,reason=''):
-    if not allowed(i):return await i.response.send_message('Reviewer role required.',ephemeral=True)
+    if not allowed(i):return await i.response.send_message(embed=card('reviewers only.','You need the reviewer role to decide applications.',LILAC),ephemeral=True)
     await i.response.defer(ephemeral=True,thinking=True)
     try:
         await site('decision',id=ident,message=message,yes=yes,reason=reason)
     except Exception:
-        return await i.followup.send('Already handled or unavailable. Check the review message.',ephemeral=True)
+        return await i.edit_original_response(embed=card('review unavailable.','Check the review card. Someone may have handled this already.',LILAC))
     receipt = ('Approval saved. See the review card for whitelist status.' if yes
                else 'Denial saved. No whitelist change.')
     try:
-        await i.edit_original_response(content=receipt)
+        await i.edit_original_response(embed=card('review saved.',receipt))
     except discord.HTTPException:
         pass
     result = await tick(ident)
     if result:
         try:
-            await i.edit_original_response(content=result)
+            await i.edit_original_response(embed=card('review update.',result))
         except discord.HTTPException:
             pass
 
@@ -120,7 +161,7 @@ async def on_interaction(i):
     if i.type!=discord.InteractionType.component:return
     m=re.fullmatch(r'mc:(Yes|No):([a-f0-9]{24})',i.data.get('custom_id',''))
     if not m:return
-    if not allowed(i):return await i.response.send_message('Reviewer role required.',ephemeral=True)
+    if not allowed(i):return await i.response.send_message(embed=card('reviewers only.','You need the reviewer role to decide applications.',LILAC),ephemeral=True)
     if m[1]=='No':return await i.response.send_modal(Denial(m[2],str(i.message.id)))
     await decide(i,m[2],str(i.message.id),True)
 
@@ -137,7 +178,7 @@ async def process(ch,r):
     if r['state']=='pending':return
     msg=ch.get_partial_message(int(r['message']))
     async def update(text):
-        try:await msg.edit(content=text,view=None)
+        try:await msg.edit(content=None,embed=review(r,text)[0],view=None)
         except discord.HTTPException:pass
         return text
     if r['state']=='adding':
@@ -148,7 +189,7 @@ async def process(ch,r):
             print('Whitelist check:',type(exc).__name__,flush=True)
             ok=False
         if not ok:
-            return await update('Whitelist not confirmed. Check the username, Crafty command permission and server console. Retrying in 5 minutes.')
+            return await update('Whitelist not confirmed • Check the username, Crafty command permission and server console. Retrying in 5 minutes.')
             return
         await site('confirmed',id=ident)
         r['state']='approved'
@@ -179,13 +220,18 @@ async def tick(target=None):
             if not (perms.send_messages and perms.embed_links and perms.view_channel):raise RuntimeError('Channel permissions')
             if ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError('Channel must be private')
             channels=(['email'] if cfg.get('spacemail_password') else [])+['discord']
-            rows=(await site('poll',channels=channels,botId=str(bot.user.id)))['items']
+            batch=await site('poll',channels=channels,botId=str(bot.user.id),dmFirst=True)
+            rows=batch['items']
             for r in rows:
                 if target is not None and r['id']!=target:continue
                 try:
                     result=await process(ch,r)
                     if target is not None:return result
                 except Exception as e:print('Request error:',type(e).__name__,flush=True)
+            if target is None:
+                for intro in batch.get('intros',[]):
+                    try:await introduce(ch.guild,intro)
+                    except Exception as exc:print('DM introduction unavailable:',type(exc).__name__,flush=True)
         except Exception as e:
             print('Check channel privacy, role, bot access and pairing key:',type(e).__name__,flush=True)
 
@@ -194,10 +240,24 @@ async def poll():
     await bot.wait_until_ready()
     await tick()
 
+async def branding():
+    try:
+        avatar=(HOME/'avatar.png').read_bytes()
+        banner=(HOME/'banner.png').read_bytes()
+        mark=HOME/('brand-'+str(bot.user.id)+'-'+hashlib.sha256(avatar+banner).hexdigest()[:16])
+        if mark.exists():return
+        await bot.user.edit(avatar=avatar,banner=banner)
+        mark.touch(mode=0o600)
+        print('Profile artwork updated',flush=True)
+    except Exception as exc:
+        print('Profile artwork unavailable:',type(exc).__name__,flush=True)
+
 @bot.event
 async def on_ready():
     print('Discord ready',flush=True)
-    if not poll.is_running():poll.start()
+    if not poll.is_running():
+        poll.start()
+        await branding()
 
 async def main():
     cfg.update(json.loads((HOME/'settings.json').read_text()))

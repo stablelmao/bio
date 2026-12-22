@@ -12,7 +12,7 @@ This Ubuntu helper connects outbound to Discord and aidan.im. It uses Crafty's l
 
 ## Discord confirmation
 
-Choose Discord DM and enter the unique Discord username, including any dots or underscores. Open the bot profile on the receipt and send the code in a private DM within 30 minutes. Only the matching account can confirm it. The bot then stores its Discord ID in place of the username and sends the decision to that ID. No privileged intent is needed. Applicants should share a server with the bot, allow DMs and keep their private status link as a fallback.
+Choose Discord DM and enter the unique Discord username, including any dots or underscores. The bot looks for an exact username in the Discord server that hosts the review channel. It attempts a private introduction once. Reply with the code on the receipt within 30 minutes. If the introduction fails, open the bot profile from the receipt and DM the code directly. Only the matching account can confirm it. The bot then stores its Discord ID in place of the username and sends the decision to that ID. No privileged intent is needed. Applicants should share a server with the bot, allow DMs and keep their private status link as a fallback.
 
 ## Operation
 
@@ -20,3 +20,6 @@ Choose Discord DM and enter the unique Discord username, including any dots or u
 - The status link contains a secret. The website stores its hash, not the link. Review history is available for 30 days. The bot removes completed contact data from the active queue after provider submission. Discord review messages remain in your private channel until you remove them. Keep that channel limited to reviewers.
 - Check service logs with `journalctl --user -u aidan-review.service -n 30 --no-pager`. If the channel is public or the configured role cannot be found the bot does not collect applications. Keep floodgate enabled and the Crafty token valid. On certificate replacement, verify the local Crafty endpoint and rerun setup to pin the replacement.
 - Credentials are in ~/.aidan-review/settings.json with mode 0600. Never share this file. Run `systemctl --user disable --now aidan-review.service` to stop reviewing, then rotate the site pairing key and revoke credentials if retiring the service.
+
+
+The bot applies avatar.png and banner.png once per bot ID and artwork revision. The profile update runs independently of application polling. Decision emails include HTML and plain text. Run .venv/bin/python check.py for offline tests.

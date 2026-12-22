@@ -13,10 +13,14 @@ async def tests():
         assert client.call_args.kwargs['context'].check_hostname
         smtp.login.assert_called_once_with('test@example.org','test value')
         smtp.send_message.assert_not_called()
-        submit(settings,'player@example.org','Approved')
+        example=dict(state='approved',edition='bedrock',name='A <b>',username='Xbox One')
+        submit(settings,'player@example.org',example)
         msg=smtp.send_message.call_args.args[0]
-        assert msg['From']=='test@example.org' and msg['To']=='player@example.org'
-        assert msg.get_content().strip()=='Approved'
+        assert msg['From'].addresses[0].addr_spec=='test@example.org' and msg['To']=='player@example.org'
+        assert '19132' in msg.get_body(('plain',)).get_content()
+        assert '&lt;b&gt;' in msg.get_body(('html',)).get_content()
+        submit(settings,'player@example.org',dict(example,state='denied',reason='<img bad>'))
+        assert '&lt;img bad&gt;' in smtp.send_message.call_args.args[0].get_body(('html',)).get_content()
     print('Spacemail login-only and delivery mock checks passed.')
     fake=types.SimpleNamespace
     r.cfg.update(role=123,channel=234)
@@ -45,8 +49,8 @@ async def tests():
     with patch.object(r,'tick',new=AsyncMock(return_value='Whitelisted • Notification submitted.')) as work:
         await r.decide(i,'test','555',True)
         work.assert_awaited_once_with('test')
-        assert 'Approval saved' in i.edit_original_response.await_args_list[0].kwargs['content']
-        assert i.edit_original_response.await_args.kwargs['content']=='Whitelisted • Notification submitted.'
+        assert 'Approval saved' in i.edit_original_response.await_args_list[0].kwargs['embed'].description
+        assert i.edit_original_response.await_args.kwargs['embed'].description=='Whitelisted • Notification submitted.'
     r.site.reset_mock()
     r.tick=AsyncMock()
     author=fake(id=123456789012345678,name='abc.123',bot=False)
@@ -60,12 +64,29 @@ async def tests():
     r.bot.fetch_user=AsyncMock(return_value=target)
     await r.notify(dict(j,state='approved',via='discord',contact=str(author.id)))
     r.bot.fetch_user.assert_awaited_once_with(author.id)
-    assert 'whitelisted' in target.send.await_args.args[0]
+    assert 'whitelisted' in target.send.await_args.kwargs['embed'].description
     await r.notify(dict(j,state='denied',via='discord',contact=str(author.id),reason='Try again soon'))
-    assert 'Try again soon' in target.send.await_args.args[0]
+    assert 'Try again soon' in target.send.await_args.kwargs['embed'].fields[0].value
+    target.bot=False
+    target.name=author.name
+    target.send.reset_mock()
+    intro=dict(id='a'*24,contact=author.name)
+    with patch.object(r.bot.http,'request',new=AsyncMock()) as search:
+        search.return_value=[{'user':{'id':str(author.id),'username':'abc.1234'}}]
+        await r.introduce(fake(id=42),intro)
+        target.send.assert_not_awaited()
+        search.return_value[0]['user']['username']=author.name
+        await r.introduce(fake(id=42),intro)
+        target.send.assert_awaited_once()
+        assert intro['id'] not in str(target.send.await_args.kwargs['embed'].to_dict())
     print('DM verification and both decision messages passed.')
     with tempfile.TemporaryDirectory() as d:
         r.HOME=Path(d)
+        with patch.object(r,'bot',fake(user=fake(id=42,edit=AsyncMock()))):
+            for name in ['avatar','banner']:(r.HOME/(name+'.png')).write_bytes(b'test')
+            await r.branding()
+            await r.branding()
+            r.bot.user.edit.assert_awaited_once_with(avatar=b'test',banner=b'test')
         r.cfg['root']=d
         (r.HOME/'whitelist.json').write_text(json.dumps([{'name':'.Xbox_One'}]))
         assert r.listed(b) and not r.listed(j)
