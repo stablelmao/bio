@@ -34,14 +34,44 @@ def listed(r):
     if r['edition']=='bedrock':wanted='.'+wanted.replace(' ','_')
     return any(str(x.get('name','')).casefold()==wanted for x in users)
 
+class CraftyError(Exception):
+    pass
+
+def crafty_hint(status):
+    return {
+        400:'Check the console command and server state.',
+        401:'Check the Crafty API token and its expiration.',
+        403:'Check token and user Commands permission for this server.',
+        404:'Check the Crafty server ID and API endpoint.',
+        405:'Check the Crafty API version and endpoint.',
+        409:'Check whether the server is running.',
+        429:'Crafty is rate limiting commands.',
+    }.get(status,'Check the local Crafty logs and server state.')
+
+async def console_command(session,settings,cmd):
+    server=settings.get('server_id') or Path(settings['root']).name
+    if not re.fullmatch('[a-zA-Z0-9_-]{1,100}',server):
+        raise CraftyError('Invalid Crafty server ID.')
+    token=re.sub(r'(?i)^bearer\s+','',settings['crafty'].strip()).strip()
+    if not token or any(c.isspace() for c in token):raise CraftyError('Invalid Crafty token format.')
+    url='https://127.0.0.1:8443/api/v2/servers/'+server+'/stdin'
+    async with session.post(url,data=cmd.encode('utf-8'),
+            headers={'Authorization':'Bearer '+token,'Content-Type':'text/plain','Accept':'application/json'},
+            ssl=aiohttp.Fingerprint(bytes.fromhex(settings['cert'])),allow_redirects=False) as res:
+        if not 200<=res.status<300:
+            raise CraftyError(f'Crafty HTTP {res.status}. '+crafty_hint(res.status))
+        if res.status==204:return
+        raw=await res.read()
+        if not raw.strip():return
+        try:body=json.loads(raw)
+        except ValueError:raise CraftyError('Unexpected response from Crafty.')
+        if not isinstance(body,dict) or body.get('status')!='ok':
+            raise CraftyError('Crafty did not accept the command. Check server logs.')
+
 async def whitelist(r):
     cmd=command(r)
     if listed(r): return True
-    url='https://127.0.0.1:8443/api/v2/servers/'+Path(cfg['root']).name+'/stdin'
-    async with bot.session.post(url,data=cmd,headers={'Authorization':'Bearer '+cfg['crafty']},
-           ssl=aiohttp.Fingerprint(bytes.fromhex(cfg['cert'])),allow_redirects=False) as res:
-        res.raise_for_status()
-        if (await res.json(content_type=None)).get('status')!='ok':return False
+    await console_command(bot.session,cfg,cmd)
     for i in range(15):
         await asyncio.sleep(1)
         if listed(r): return True
@@ -208,13 +238,14 @@ async def process(ch,r):
     if r['state']=='adding':
         if time.time()<cooldown.get(ident,0):return
         cooldown[ident]=time.time()+300
+        detail='Check the account name and console output.'
         try:ok=await whitelist(r)
         except Exception as exc:
-            print('Whitelist check:',type(exc).__name__,flush=True)
+            detail=str(exc) if isinstance(exc,CraftyError) else type(exc).__name__
             ok=False
         if not ok:
-            return await update('Whitelist not confirmed • Check the username, Crafty command permission and server console. Retrying in 5 minutes.')
-            return
+            print('Whitelist check:',detail,flush=True)
+            return await update('Whitelist not confirmed • '+detail+' Retrying in 5 minutes.')
         await site('confirmed',id=ident)
         r['state']='approved'
         cooldown.pop(ident,None)

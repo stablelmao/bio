@@ -42,6 +42,21 @@ async def tests():
     assert len(r.Denial('1','2').children)==1
     from unittest.mock import AsyncMock
     assert r.intents.dm_messages and not r.intents.message_content
+    from unittest.mock import MagicMock
+    session=MagicMock()
+    response=session.post.return_value.__aenter__.return_value
+    response.status=403
+    settings={'root':'/example','crafty':'Bearer example','cert':'00'*32,'server_id':'test-id'}
+    try:await r.console_command(session,settings,'whitelist list')
+    except r.CraftyError as exc:assert '403' in str(exc) and 'example' not in str(exc)
+    else:raise AssertionError('Crafty rejection ignored')
+    response.status=200
+    response.read=AsyncMock(return_value=b'{"status":"ok"}')
+    await r.console_command(session,settings,r.command(j))
+    assert session.post.call_args.args[0].endswith('/test-id/stdin')
+    assert session.post.call_args.kwargs['headers']['Authorization']=='Bearer example'
+    assert session.post.call_args.kwargs['data']==b'whitelist add Abc_1'
+    print('Crafty request and rejection handling passed.')
     r.site=AsyncMock()
     i.channel_id=234
     i.response=AsyncMock()
