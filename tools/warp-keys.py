@@ -2,14 +2,264 @@
 """Private Paper 26.4.1 install. Run with Python 3.12 as the normal Ubuntu user."""
 from pathlib import Path
 import hashlib, os, sys, shutil, subprocess, tempfile, tarfile, re, zipfile, urllib.request, time, json
-SOURCE="""package im.aidan;
+SOURCE=r"""package im.aidan;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Material;
+import org.bukkit.event.*;
+import org.bukkit.event.inventory.*;
+import org.bukkit.event.player.*;
+import org.bukkit.inventory.*;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.luckperms.api.LuckPermsProvider;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import com.earth2me.essentials.Essentials;
 
-public final class WarpKeys extends JavaPlugin {
+public final class WarpKeys extends JavaPlugin implements Listener {
+    private static final int[] CELLS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+    private static final List<Material> PALETTE=List.of(Material.BEACON,Material.GRASS_BLOCK,Material.CHERRY_LEAVES,Material.CHERRY_LOG,Material.PINK_WOOL,Material.PINK_CONCRETE,Material.AMETHYST_BLOCK,Material.DIAMOND_BLOCK,Material.EMERALD_BLOCK,Material.GOLD_BLOCK,Material.REDSTONE_BLOCK,Material.IRON_BLOCK,Material.COPPER_BLOCK,Material.LAPIS_BLOCK,Material.CHEST,Material.BOOKSHELF,Material.CRAFTING_TABLE,Material.ENCHANTING_TABLE,Material.ANVIL,Material.OBSIDIAN,Material.NETHERRACK,Material.END_STONE,Material.SANDSTONE,Material.PRISMARINE,Material.ICE,Material.SNOW_BLOCK,Material.SEA_LANTERN,Material.HONEY_BLOCK);
+    private static Component label(String s,int color){return Component.text(s,TextColor.color(color)).decoration(TextDecoration.ITALIC,false);}
+    private static Component pink(String s){return paint(s,0xff5bc6,0xfff3fc,0).decoration(TextDecoration.ITALIC,false);}
+    static int last(int count){return Math.max(0,(count-1)/CELLS.length);}
+    private final class Board implements InventoryHolder{
+        final Inventory inv;
+        int page;
+        boolean editing;
+        String target;
+        List<String> entries=List.of();
+        final Map<Integer,String> targets=new HashMap<>();
+        final Map<Integer,Material> picks=new HashMap<>();
+        Board(){inv=getServer().createInventory(this,54,pink("✦ aidan.im  /  warps"));}
+        public Inventory getInventory(){return inv;}
+        void put(int slot,Material type,String title,String... lines){
+            var item=new ItemStack(type);
+            var meta=item.getItemMeta();
+            meta.displayName(pink(title));
+            meta.lore(Arrays.stream(lines).map(s->label(s,0xf2d6ea)).toList());
+            item.setItemMeta(meta);
+            inv.setItem(slot,item);
+        }
+        void draw(Player p){
+            targets.clear();picks.clear();inv.clear();
+            if(!editor(p)){editing=false;target=null;}
+            entries=visible(p);
+            page=Math.min(page,last(entries.size()));
+            if(target!=null&&!entries.contains(target))target=null;
+            for(int i=0;i<54;i++)if(i<9||i>=45||i%9==0||i%9==8)
+                put(i,i%9==0||i%9==8?Material.MAGENTA_STAINED_GLASS_PANE:Material.BLACK_STAINED_GLASS_PANE," ");
+            if(target!=null){
+                put(4,icon(target),"Icon for "+target,"Choose a block below");
+                for(int i=0;i<PALETTE.size();i++){
+                    Material m=PALETTE.get(i);
+                    picks.put(CELLS[i],m);
+                    put(CELLS[i],m,m.name().replace('_',' '),"Use for "+target);
+                }
+                put(46,Material.ARROW,"Back");
+                put(49,Material.BARRIER,"Reset icon");
+                Material hand=p.getInventory().getItemInMainHand().getType();
+                if(valid(hand)){put(52,hand,"Use held block","Only the block type is copied");picks.put(52,hand);}
+                else put(52,Material.PAPER,"Custom block","Hold a block before opening /warps");
+                return;
+            }
+            put(4,Material.COMPASS,editing?"Edit warp icons":"Choose a destination","Page "+(page+1)+" / "+(last(entries.size())+1));
+            if(entries.isEmpty())put(22,Material.MAP,"No warps available");
+            for(int j=0;j<CELLS.length;j++){
+                int k=page*CELLS.length+j;
+                if(k>=entries.size())break;
+                String name=entries.get(k);
+                targets.put(CELLS[j],name);
+                String key=name.toLowerCase(Locale.ROOT);
+                put(CELLS[j],icon(name),name,editing?"Select to change icon":"Select to teleport",keys.containsKey(key)?"/"+key:"/warp "+name);
+            }
+            if(page>0)put(45,Material.ARROW,"Previous");
+            if(page<last(entries.size()))put(53,Material.ARROW,"Next");
+            put(47,Material.ENDER_PEARL,"Random teleport");
+            put(49,Material.NETHER_STAR,"Main menu");
+            if(editor(p))put(51,Material.BRUSH,editing?"Done editing":"Edit icons","Owner & Admin");
+        }
+    }
+    static boolean valid(Material m){return m!=null && m.isBlock() && m.isItem() && !m.isAir();}
+    private String path(String name){return "icons."+name.toLowerCase(Locale.ROOT).replace("%","%25").replace(".","%2E");}
+    private Material icon(String name){
+        Material m=Material.matchMaterial(getConfig().getString(path(name),"BEACON"));
+        return valid(m)?m:Material.BEACON;
+    }
+    private List<String> visible(Player p){
+        boolean restrict=essentials.getSettings().getPerWarpPermission();
+        if(!p.hasPermission("essentials.warp"))return List.of();
+        return essentials.getWarps().getList().stream().filter(n->n!=null&&!n.isBlank()&&n.chars().noneMatch(Character::isWhitespace)).sorted(String.CASE_INSENSITIVE_ORDER)
+                .filter(n->!restrict||p.hasPermission("essentials.warps."+n)).toList();
+    }
+    private void updateBoards(boolean force){
+        for(Player p:getServer().getOnlinePlayers()){
+            if(p.getOpenInventory().getTopInventory().getHolder() instanceof Board b &&
+              (force||!b.entries.equals(visible(p))||(b.editing&&!editor(p)))) b.draw(p);
+        }
+    }
+    @Override public boolean onCommand(CommandSender sender,Command command,String name,String[] args){
+        if(sender instanceof Player p && p.hasPermission("essentials.warp.list")){
+            Board b=new Board(); b.draw(p);p.openInventory(b.inv);
+        }else ((Audience)sender).sendMessage(pink("You need access to the warp list."));
+        return true;
+    }
+    @EventHandler(ignoreCancelled=true,priority=EventPriority.HIGH)
+    public void route(PlayerCommandPreprocessEvent e){
+        if(e.getMessage().trim().equalsIgnoreCase("/warps")){
+            e.setCancelled(true);e.getPlayer().performCommand("warpboard");
+        }
+    }
+    @EventHandler public void drag(InventoryDragEvent e){
+        if(e.getView().getTopInventory().getHolder() instanceof Board)e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void click(InventoryClickEvent e){
+        if(!(e.getView().getTopInventory().getHolder() instanceof Board b))return;
+        boolean denied=e.isCancelled();
+        e.setCancelled(true);
+        if(denied || !(e.getWhoClicked() instanceof Player p) || e.getClick()!=ClickType.LEFT && e.getClick()!=ClickType.RIGHT)return;
+        int i=e.getRawSlot();
+        if(i<0||i>=54)return;
+        String name=b.targets.get(i),target=b.target;
+        boolean edit=b.editing;
+        Material choice=b.picks.get(i);
+        getServer().getScheduler().runTask(this,()->{
+            if(!p.isOnline()||p.getOpenInventory().getTopInventory().getHolder()!=b||!Objects.equals(target,b.target)||edit!=b.editing)return;
+            if(!p.hasPermission("essentials.warp.list")){p.closeInventory();return;}
+            if(target!=null){
+                if(!editor(p)||!visible(p).contains(target)){b.target=null;b.draw(p);return;}
+                if(i==46){b.target=null;b.draw(p);return;}
+                if(i!=49&&!valid(choice))return;
+                getConfig().set(path(target),i==49?null:choice.name());
+                saveConfig(); b.target=null;updateBoards(true);return;
+            }
+            if(name!=null && visible(p).contains(name)){
+                if(edit&&editor(p)){b.target=name;b.draw(p);}
+                else if(!edit){p.closeInventory();p.performCommand("essentials:warp "+name);}
+                return;
+            }
+            if(i==49||i==47){p.closeInventory();p.performCommand(i==49?"menu":"rtp");return;}
+            if(i==45&&b.page>0)b.page--;
+            if(i==53&&b.page<last(b.entries.size()))b.page++;
+            if(i==51&&editor(p))b.editing=!b.editing;
+            b.draw(p);
+        });
+    }
+
+    private enum Rank{
+        OWNER("✦ Owner",0xff43b4,0xffec9c),
+        ADMIN("◆ Admin",0xff3864,0xffb6d9),
+        MODERATOR("✧ Mod",0x2eead5,0xb6ffbe),
+        VIP("✶ VIP",0xff9f38,0xfff7a4),
+        MEMBER("• Member",0xaa94ff,0xffa6e7);
+        final String title;final int a,b;
+        Rank(String t,int x,int y){title=t;a=x;b=y;}
+    }
+    private final Map<UUID,Component> chatRanks=new ConcurrentHashMap<>();
+    private UUID founder;
+    private double phase;
+    private boolean tabError;
+    private static int rgb(int a,int b,double t){
+        int color=0;
+        for(int shift=0;shift<=16;shift+=8){
+            int x=(a>>shift)&255,y=(b>>shift)&255;
+            color|=((int)Math.round(x+(y-x)*t))<<shift;
+        }
+        return color;
+    }
+    private static Component paint(String s,int a,int b,double offset){
+        Component c=Component.empty();
+        for(int i=0;i<s.length();i++){
+            double f=.5-.5*Math.cos(offset+Math.PI*i/Math.max(1,s.length()-1));
+            c=c.append(label(s.substring(i,i+1),rgb(a,b,f)));
+        }
+        return c;
+    }
+    private Rank rank(Player p){
+        if(p.getUniqueId().equals(founder))return Rank.OWNER;
+        var u=LuckPermsProvider.get().getUserManager().getUser(p.getUniqueId());
+        if(u==null)return Rank.MEMBER;
+        Set<String> groups=new HashSet<>();
+        for(var g:u.getInheritedGroups(u.getQueryOptions()))groups.add(g.getName().toLowerCase(Locale.ROOT));
+        if(groups.contains("owner"))return Rank.OWNER;
+        if(groups.contains("admin"))return Rank.ADMIN;
+        if(groups.contains("moderator")||groups.contains("mod"))return Rank.MODERATOR;
+        if(groups.contains("vip"))return Rank.VIP;
+        return Rank.MEMBER;
+    }
+    private boolean editor(Player p){Rank r=rank(p);return r==Rank.OWNER||r==Rank.ADMIN;}
+    private static String animated(Rank r,double offset){
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<r.title.length();i++){
+            int c=rgb(r.a,r.b,.5-.5*Math.cos(offset+.47*i));
+            s.append("&#").append(Integer.toHexString(0x1000000|c).substring(1)).append(r.title.charAt(i));
+        }
+        return s.append(" &f").toString();
+    }
+    private boolean tab(Player p,String value){
+        if(tabError||!getServer().getPluginManager().isPluginEnabled("TAB"))return false;
+        try{
+            Class<?> api=Class.forName("me.neznamy.tab.api.TabAPI");
+            Object instance=api.getMethod("getInstance").invoke(null);
+            var get=api.getMethod("getPlayer",UUID.class);
+            Object player=get.invoke(instance,p.getUniqueId());
+            if(player==null)return true;
+            if(!(Boolean)get.getReturnType().getMethod("isLoaded").invoke(player))return true;
+            boolean list=false;
+            for(String method:List.of("getTabListFormatManager","getNameTagManager")){
+                var m=api.getMethod(method);
+                Object manager=m.invoke(instance);
+                if(manager==null)continue;
+                m.getReturnType().getMethod("setPrefix",get.getReturnType(),String.class).invoke(manager,player,value);
+                if(method.equals("getTabListFormatManager"))list=true;
+            }
+            return list;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){
+            tabError=true;
+            getLogger().warning("TAB API unavailable, using Paper list names: "+ex);
+            return false;
+        }
+    }
+    private void animate(){
+        phase=(phase+.36)%(2*Math.PI);
+        for(Player p:getServer().getOnlinePlayers()){
+            Rank r=rank(p);
+            chatRanks.put(p.getUniqueId(),paint(r.title+" ",r.a,r.b,phase));
+            if(!tab(p,animated(r,phase)))p.playerListName(paint(r.title+" ",r.a,r.b,phase).append(p.displayName()));
+        }
+    }
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
+    public void chat(AsyncChatEvent e){
+        Component prefix=chatRanks.get(e.getPlayer().getUniqueId());
+        if(prefix==null)return;
+        var previous=e.renderer();
+        e.renderer((sender,display,message,viewer)->previous.render(sender,prefix.append(display),message,viewer));
+    }
+    @EventHandler public void quit(PlayerQuitEvent e){chatRanks.remove(e.getPlayer().getUniqueId());}
+    private void setup(){
+        String owner=getConfig().getString("owner-uuid","");
+        if(!owner.isBlank())founder=UUID.fromString(owner);
+        var groups=LuckPermsProvider.get().getGroupManager();
+        for(String g:List.of("owner","admin","moderator","vip")){
+            if(groups.getGroup(g)==null)groups.createAndLoadGroup(g).exceptionally(ex->{getLogger().warning("Could not create "+g+": "+ex);return null;});
+        }
+        getServer().getPluginManager().registerEvents(this,this);
+        getServer().getScheduler().runTaskTimer(this,this::animate,30L,10L);
+    }
+    private void cleanup(){
+        for(Player p:getServer().getOnlinePlayers()){
+            if(p.getOpenInventory().getTopInventory().getHolder() instanceof Board)p.closeInventory();
+            if(!tab(p,null))p.playerListName(null);
+        }
+        chatRanks.clear();
+    }
+
+
     private final Map<String, Shortcut> keys=new HashMap<>();
     private final Set<String> conflicts=new HashSet<>();
     private Essentials essentials;
@@ -24,6 +274,7 @@ public final class WarpKeys extends JavaPlugin {
     public void onEnable(){
         essentials=(Essentials)getServer().getPluginManager().getPlugin("Essentials");
         commands=getServer().getCommandMap();
+        setup();
         getServer().getScheduler().runTaskTimer(this,this::refresh,20L,60L);
     }
     private void remove(Shortcut s){
@@ -33,6 +284,7 @@ public final class WarpKeys extends JavaPlugin {
         s.unregister(commands);
     }
     public void onDisable(){
+        cleanup();
         for(Shortcut s:keys.values())remove(s);
         keys.clear();
     }
@@ -63,6 +315,7 @@ public final class WarpKeys extends JavaPlugin {
                 changed=true;
             }else remove(s);
         }
+        updateBoards(changed);
         if(changed)for(Player p:getServer().getOnlinePlayers())p.updateCommands();
     }
     private final class Shortcut extends Command {
@@ -95,10 +348,14 @@ def prepare(tmp):
     for lib,sha in [('api','7e52fe7190be3e87b3b3f71712cfa12315fcd27109f302a7b440c12f01fae827'),('key','0184d173200e2eef8fbc791f622d1d58fd459f8930c616b5a4fe79e83eda6c55'),('text-minimessage','e1871aba1511dbe49cff211c10f85682886014161e5d629318aa69583c31a2c0')]:
         grab(f'https://repo.maven.apache.org/maven2/net/kyori/adventure-{lib}/5.2.0/adventure-{lib}-5.2.0.jar',build/(lib+'.jar'),sha)
     grab('https://cdn.modrinth.com/data/hXiIvTyT/versions/B0EYVC8h/EssentialsX-2.22.1.jar',build/'ess.jar','0ca91cd8bdc0f05cdfa38f3d891bb51638f499ed02448259d5d677f566e0347f')
+    grab('https://repo.maven.apache.org/maven2/net/luckperms/api/5.4/api-5.4.jar',build/'lp.jar','086e3971ea63c0b5ad567881b2dfd955acbbffa24fe85ceac8abf54b114ce986')
+    grab('https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.0.2/annotations-26.0.2.jar',build/'ann.jar','2037be378980d3ba9333e97955f3b2cde392aa124d04ca73ce2eee6657199297')
+    grab('https://repo.maven.apache.org/maven2/com/google/guava/guava/33.4.8-jre/guava-33.4.8-jre.jar',build/'guava.jar','f3d7f57f67fd622f4d468dfdd692b3a5e3909246c28017ac3263405f0fe617ed')
+    (tmp/'founder').write_text(sys.argv[1])
     (build/'WarpKeys.java').write_text(SOURCE)
-    subprocess.run(['sudo','docker','run','--rm','--network=none','--user',f'{os.getuid()}:{os.getgid()}','-v',str(build)+':/build','-w','/build','--entrypoint','javac',MAVEN,'-proc:none','-cp','ess.jar:paper.jar:api.jar:key.jar:text-minimessage.jar','-d','.','WarpKeys.java'],check=True)
+    subprocess.run(['sudo','docker','run','--rm','--network=none','--user',f'{os.getuid()}:{os.getgid()}','-v',str(build)+':/build','-w','/build','--entrypoint','javac',MAVEN,'-proc:none','-cp','ann.jar:guava.jar:lp.jar:ess.jar:paper.jar:api.jar:key.jar:text-minimessage.jar','-d','.','WarpKeys.java'],check=True)
     with zipfile.ZipFile(tmp/'warpkeys.jar','w') as z:
-        z.writestr('plugin.yml',"name: WarpKeys\nversion: '1.0'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials]\n")
+        z.writestr('plugin.yml',"name: WarpKeys\nversion: '2.0'\nmain: im.aidan.WarpKeys\napi-version: '26.4.1'\ndepend: [Essentials, LuckPerms]\nsoftdepend: [TAB, DeluxeMenus]\ncommands:\n  warpboard:\n    description: View live Essentials warps\n")
         for f in (build/'im/aidan').glob('*.class'):z.write(f,f.relative_to(build))
 def plugin_name(p):
     with zipfile.ZipFile(p) as z:
@@ -118,14 +375,35 @@ def install(root,tmp,backup):
     require(set(jars)=={'warpkeys'},'Unexpected staged jars')
     old={}
     for p in plugins.glob('*.jar'):old.setdefault(plugin_name(p),[]).append(p)
-    for key in ('essentials',):
+    for key in ('essentials','luckperms'):
         require(len(old.get(key,[]))==1,'Expected one installed '+key+' plugin.')
     targets=set(jars)
     for p in (plugins/'update').glob('*.jar'):
         require(plugin_name(p) not in targets,'Pending plugin update detected: '+str(p))
     owner=(root/'logs/latest.log').stat()
     if owner.st_uid==0:owner=(root/'server.properties').stat()
+    import yaml,uuid
     files={}
+    def read(p):
+        require(p.resolve()==p and p.is_relative_to(root),'Unexpected symlink: '+str(p))
+        return (yaml.safe_load(p.read_text()) or {}) if p.exists() else {}
+    def dump(data):return yaml.safe_dump(data,allow_unicode=True,sort_keys=False).encode()
+    cfg=plugins/'WarpKeys/config.yml'
+    conf=read(cfg)
+    conf['owner-uuid']=str(uuid.UUID((tmp/'founder').read_text().strip()))
+    files[cfg]=dump(conf)
+    commands=root/'commands.yml'
+    data=read(commands)
+    data.setdefault('aliases',{})['warps']=['warpboard']
+    files[commands]=dump(data)
+    menu=plugins/'DeluxeMenus/gui_menus/aidanmain.yml'
+    if menu.exists():
+        data=read(menu)
+        for item in data['items'].values():
+            for k,v in list(item.items()):
+                if k.endswith('click_commands') and isinstance(v,list):
+                    item[k]=[c for line in v for c in (['[close]','[player] warpboard'] if str(line).strip().lower() in ('[openguimenu] aidanwarps','[player] aidanwarps') else [line])]
+        files[menu]=dump(data)
     to_move=[p for k in targets for p in old.get(k,[])]
     for k in jars:
         path=plugins/(k+'.jar')
@@ -135,7 +413,7 @@ def install(root,tmp,backup):
     backup.mkdir(mode=0o700,parents=True)
     print('Backup:',backup,flush=True)
     with tarfile.open(backup/'before.tar','w') as archive:
-        for p in [*to_move,plugins/'WarpKeys']:
+        for p in [*to_move,plugins/'WarpKeys',commands,menu]:
             if p.exists():archive.add(p,arcname=str(p.relative_to(root)))
     if os.geteuid()==0:stopped()
     moved=backup/'disabled'
@@ -182,11 +460,11 @@ def main():
     roots=[Path(p).parent for p in subprocess.check_output(['sudo','find',str(base),'-mindepth','2','-maxdepth','2','-name','server.properties','-type','f'],text=True).splitlines()]
     require(len(roots)==1,'Expected exactly one Crafty Minecraft instance.')
     stopped()
+    require(len(sys.argv)==2,'Supply the owner UUID.')
+    if subprocess.call(['/usr/bin/python3','-I','-c','import yaml'],stderr=subprocess.DEVNULL):
+        subprocess.run(['sudo','apt-get','install','-y','python3-yaml'],check=True)
     with tempfile.TemporaryDirectory() as d:
         prepare(Path(d))
         stopped()
         subprocess.run(['sudo','/usr/bin/python3','-I',str(Path(__file__).resolve()),'--install',str(roots[0]),d],check=True)
 if __name__=='__main__':main()
-
-
-
