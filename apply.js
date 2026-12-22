@@ -13,15 +13,15 @@ async function copy(btn,value,label){
 el('copy').onclick=()=>copy(el('copy'),'mc.aidan.im','mc.aidan.im ⧉');
 el('saveLink').onclick=()=>copy(el('saveLink'),location.href,'Copy status link');
 function options(){
- const bed=fields.edition.value==='bedrock',sms=fields.via.value==='sms';
+ const bed=fields.edition.value==='bedrock',discord=fields.via.value==='discord';
  el('userLabel').textContent=bed?'Xbox gamertag':'Java username';
  fields.username.placeholder=bed?'Exact caps, no prefix':'Exact capitalization';
  fields.username.minLength=bed?1:3;
- fields.contact.type=sms?'tel':'email';
- fields.contact.autocomplete=fields.contact.type;
- fields.contact.placeholder=sms?'+1 555 555 0123':'you@example.com';
- fields.contact.setAttribute('aria-label',sms?'Mobile number with country code':'Email address');
- el('consent').hidden=!sms;
+ fields.contact.type=discord?'text':'email';
+ fields.contact.autocomplete=discord?'off':'email';
+ fields.contact.placeholder=discord?'@username':'you@example.com';
+ fields.contact.setAttribute('aria-label',discord?'Discord username':'Email address');
+ el('consent').hidden=!discord;
 }
 form.onchange=e=>{if(e.target.name==='via')fields.contact.value=''; options()};
 async function availability(){
@@ -35,10 +35,19 @@ async function availability(){
  }catch{el('feedback').textContent='Could not reach the server. Retrying in a minute.';setTimeout(availability,60000)}
 }
 async function statusPage(){
- el('start').hidden=true;el('receipt').hidden=false;el('title').textContent='checking status…';
+ el('start').hidden=true;el('receipt').hidden=false;if(!el('result').textContent)el('title').textContent='checking status…';
  try{
  const r=await api({action:'status',secret});
- const content={pending:['application sent.','Give us 1–2 hours to review it.'],adding:['almost there.','We’re confirming your place on the whitelist.'],approved:['you’re in!','Join mc.aidan.im'+(r.edition==='bedrock'?' on port 19132.':'.')],denied:['application declined.','A note from the reviewers']};
+ el('verify').hidden=r.state!=='verify';
+ if(r.state==='verify'){
+   el('title').textContent='confirm your Discord.';
+   el('result').textContent='DM this code to the bot from @'+r.username+' within 30 minutes to submit your application.';
+   el('code').textContent=r.code;
+   el('copyCode').onclick=()=>copy(el('copyCode'),r.code,'Copy code');
+   el('botLink').href='https://discord.com/users/'+r.botId;
+   setTimeout(statusPage,10000);return;
+ }
+ const content={expired:['code expired.','Go back and apply again to get a new code.'],pending:['application sent.','Give us 1–2 hours to review it.'],adding:['almost there.','We’re confirming your place on the whitelist.'],approved:['you’re in!','Join mc.aidan.im'+(r.edition==='bedrock'?' on port 19132.':'.')],denied:['application declined.','A note from the reviewers']};
  const [heading,detail]=content[r.state];el('title').textContent=heading;el('result').textContent=detail;el('whyResult').textContent=r.reason;
  if(['pending','adding'].includes(r.state))setTimeout(statusPage,60000);
  }catch(err){el('title').textContent='application status';el('result').textContent=err.message}

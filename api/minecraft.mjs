@@ -29,7 +29,7 @@ export function makeHandler(db){
  return async req=>{
   try{
    const c=(await read(config)).data;
-   const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:c.channels||[]};
+   const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:(c.channels||[]).filter(v=>v==='email'||v==='discord')};
    if(req.method==='GET')return reply(pub);
    if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))fail('JSON required.',415);
    if(Number(req.headers.get('content-length'))>6000)fail('Request too large.',413);
@@ -51,13 +51,24 @@ export function makeHandler(db){
      return await change(config,x=>{x.notice=notice;x.link=notice?link:'';return {ok:true}});
    }
    if(action==='bot/poll'){
-      const channels=['email','sms'].filter(t=>b.channels?.includes(t));
-      if(!c.last||Date.now()-c.last>180000||String(channels)!==String(c.channels)){
-        await change(config,x=>{if(x.key!==c.key)fail('Pair again.',403);x.last=Date.now();x.channels=channels;return {ok:true}});
+      const botId=/^\d{15,22}$/.test(b.botId)?String(b.botId):'';
+      const channels=['email','discord'].filter(t=>b.channels?.includes(t)&&(t==='email'||botId));
+      if(c.botId!==botId||!c.last||Date.now()-c.last>180000||String(channels)!==String(c.channels)){
+        await change(config,x=>{if(x.key!==c.key)fail('Pair again.',403);x.last=Date.now();x.channels=channels;x.botId=botId;return {ok:true}});
       }
       const now=Date.now(),data=(await read(queue)).data;
       if(data.items?.some(r=>now-r.at>30*day))await change(queue,x=>{x.items=x.items.filter(r=>now-r.at<=30*day);return {ok:true}});
-      return reply({items:(data.items||[]).filter(r=>now-r.at<=30*day&&!r.done).map(({ip,secret,...r})=>r)});
+      return reply({items:(data.items||[]).filter(r=>now-r.at<=30*day&&!r.done&&r.state!=='verify').map(({ip,secret,...r})=>r)});
+   }
+   if(action==='bot/link'){
+     if(!/^[a-f0-9]{24}$/.test(b.code)||!/^\d{15,22}$/.test(b.user))fail('Invalid confirmation.');
+     return await change(queue,x=>{
+       const r=x.items?.find(y=>y.id===b.code&&y.via==='discord'&&y.state==='verify');
+       if(!r||Date.now()-r.at>=1800000||r.contact!==b.username)fail('Invalid or expired code or username.',409);
+       if(x.items.some(y=>y!==r&&!y.done&&y.state!=='verify'&&y.edition===r.edition&&y.username.toLowerCase()===r.username.toLowerCase()))fail('Already pending.',409);
+       r.contact=String(b.user);r.state='pending';
+       return {ok:true};
+     });
    }
    if(action==='apply'){
      if(!pub.ready)fail('The application bot is reconnecting. Please try again in a few minutes.',503);
@@ -66,28 +77,34 @@ export function makeHandler(db){
      if(b.website||!name||/[\x00-\x1f]/.test(name)||why.length<5)fail('Enter your first name and a short reason.');
      if(edition==='java'?!/^[A-Za-z0-9_]{3,16}$/.test(username):edition!=='bedrock'||!/^[A-Za-z0-9][A-Za-z0-9_ ]{0,15}$/.test(username))fail('Check your Java username or Xbox gamertag. Leave out the Floodgate prefix.');
      if(!pub.channels.includes(via))fail('Select an available notification method.');
-     if(via==='sms')contact=contact.replace(/[()\s.-]/g,'');
-     if(via==='sms'?!/^\+[1-9]\d{7,14}$/.test(contact):!/^[^\s@<>,;:"]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(contact))fail('Check your contact details. Phone numbers need a country code.');
+     if(via==='discord'){
+       contact=contact.replace(/^@/,'').toLowerCase();
+       if(!/^[a-z0-9_.]{2,32}$/.test(contact)||contact.includes('..'))fail('Use your Discord username, not a display name.');
+     }else if(!/^[^\s@<>,;:"]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(contact))fail('Check your email address.');
      const ip=createHmac('sha256',process.env.MU_SESSION_SECRET).update(req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')||'local').digest('hex');
      return await change(queue,x=>{
        const at=Date.now(),secret=random(),id=randomBytes(12).toString('hex');
        const items=x.items=(x.items||[]).filter(r=>at-r.at<30*day);
        if(items.length>=1000||items.filter(r=>r.ip===ip&&at-r.at<3600000).length>=4)fail('Too many requests. Please try later.',429);
-       if(items.some(r=>!r.done&&r.edition===edition&&r.username.toLowerCase()===username.toLowerCase()))fail('This player already has a pending application.',409);
-       items.push({id,at,ip,secret:sha(secret),name,username,edition,via,contact,why,state:'pending'});
+       if(items.some(r=>!r.done&&r.state!=='verify'&&r.edition===edition&&r.username.toLowerCase()===username.toLowerCase()))fail('This player already has a pending application.',409);
+       items.push({id,at,ip,secret:sha(secret),name,username,edition,via,contact,why,state:via==='discord'?'verify':'pending'});
        return {secret};
      });
    }
    if(action==='status'){
      const r=(await read(queue)).data.items?.find(x=>x.secret===sha(str(b.secret,48)));
      if(!r||Date.now()-r.at>30*day)fail('Status link expired or invalid.',404);
+     if(r.state==='verify'){
+       if(Date.now()-r.at>=1800000)return reply({state:'expired'});
+       return reply({state:'verify',code:r.id,username:r.contact,botId:c.botId});
+     }
      return reply({state:r.state,reason:r.reason||'',edition:r.edition});
    }
    if(worker&&['bot/posted','bot/decision','bot/confirmed','bot/done'].includes(action)){
      return await change(queue,x=>{
        const r=x.items?.find(y=>y.id===b.id);
        if(!r||r.done)fail('Application closed.',409);
-       if(action==='bot/posted'&&!r.message&&/^\d{15,22}$/.test(b.message))r.message=b.message;
+       if(action==='bot/posted'&&r.state==='pending'&&!r.message&&/^\d{15,22}$/.test(b.message))r.message=b.message;
        else if(action==='bot/decision'&&r.message&&r.message===b.message&&r.state==='pending'){
          if(b.yes===true)r.state='adding';
          else if(b.yes===false&&str(b.reason,400)){r.state='denied';r.reason=b.reason.trim()}
