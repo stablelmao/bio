@@ -41,7 +41,7 @@ async function statusPage(){
  el('verify').hidden=r.state!=='verify';
  if(r.state==='verify'){
    el('title').textContent='confirm your Discord.';
-   el('result').textContent='DM this code to the bot from @'+r.username+' within 30 minutes to submit your application.';
+   el('result').textContent=r.intro?'Look for a DM from the aidan.im bot within a minute. Reply from @'+r.username+' with this code within 30 minutes to submit your application.':'DM this code to the bot from @'+r.username+' within 30 minutes to submit your application.';
    el('code').textContent=r.code;
    el('copyCode').onclick=()=>copy(el('copyCode'),r.code,'Copy code');
    el('botLink').href='https://discord.com/users/'+r.botId;
@@ -55,7 +55,7 @@ async function statusPage(){
 form.onsubmit=async event=>{
  event.preventDefault();el('send').disabled=true;el('feedback').textContent='Sending…';
  try{
- const r=await api({action:'apply',...Object.fromEntries(new FormData(form))});
+ const r=await api({action:'apply',dmFirst:fields.via.value==='discord',...Object.fromEntries(new FormData(form))});
  try{localStorage.setItem('lastApplication',r.secret)}catch{}
  location.replace('/apply#'+r.secret);
  }catch(err){el('feedback').textContent=err.message;el('send').disabled=false}

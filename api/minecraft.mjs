@@ -58,7 +58,16 @@ export function makeHandler(db){
       }
       const now=Date.now(),data=(await read(queue)).data;
       if(data.items?.some(r=>now-r.at>30*day))await change(queue,x=>{x.items=x.items.filter(r=>now-r.at<=30*day);return {ok:true}});
-      return reply({items:(data.items||[]).filter(r=>now-r.at<=30*day&&!r.done&&r.state!=='verify').map(({ip,secret,...r})=>r)});
+      const intros=b.dmFirst===true?(data.items||[]).filter(r=>r.intro==='queued'&&r.state==='verify'&&now-r.at<1800000).slice(0,5).map(({id,contact})=>({id,contact})):[];
+      return reply({intros,items:(data.items||[]).filter(r=>now-r.at<=30*day&&!r.done&&r.state!=='verify').map(({ip,secret,...r})=>r)});
+   }
+   if(action==='bot/intro'){
+     return await change(queue,x=>{
+       const r=x.items?.find(y=>y.id===b.id&&y.state==='verify'&&y.via==='discord');
+       if(!r||Date.now()-r.at>=1800000||r.intro!=='queued')fail('Already handled.',409);
+       r.intro='attempted';
+       return {ok:true};
+     });
    }
    if(action==='bot/link'){
      if(!/^[a-f0-9]{24}$/.test(b.code)||!/^\d{15,22}$/.test(b.user))fail('Invalid confirmation.');
@@ -87,7 +96,8 @@ export function makeHandler(db){
        const items=x.items=(x.items||[]).filter(r=>at-r.at<30*day);
        if(items.length>=1000||items.filter(r=>r.ip===ip&&at-r.at<3600000).length>=4)fail('Too many requests. Please try later.',429);
        if(items.some(r=>!r.done&&r.state!=='verify'&&r.edition===edition&&r.username.toLowerCase()===username.toLowerCase()))fail('This player already has a pending application.',409);
-       items.push({id,at,ip,secret:sha(secret),name,username,edition,via,contact,why,state:via==='discord'?'verify':'pending'});
+       const intro=via==='discord'&&b.dmFirst===true&&!items.some(r=>r.intro&&r.contact===contact&&at-r.at<3600000)?'queued':undefined;
+       items.push({id,at,ip,intro,secret:sha(secret),name,username,edition,via,contact,why,state:via==='discord'?'verify':'pending'});
        return {secret};
      });
    }
@@ -96,7 +106,7 @@ export function makeHandler(db){
      if(!r||Date.now()-r.at>30*day)fail('Status link expired or invalid.',404);
      if(r.state==='verify'){
        if(Date.now()-r.at>=1800000)return reply({state:'expired'});
-       return reply({state:'verify',code:r.id,username:r.contact,botId:c.botId});
+       return reply({state:'verify',intro:r.intro,code:r.id,username:r.contact,botId:c.botId});
      }
      return reply({state:r.state,reason:r.reason||'',edition:r.edition});
    }
