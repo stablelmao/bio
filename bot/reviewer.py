@@ -10,6 +10,7 @@ API="https://aidan.im/api/minecraft"
 cfg={}
 intents=discord.Intents.none()
 intents.guilds=True
+intents.dm_messages=True
 bot=discord.Client(intents=intents,allowed_mentions=discord.AllowedMentions.none())
 lock=asyncio.Lock()
 cooldown={}
@@ -51,10 +52,25 @@ async def notify(r):
         body='mc.aidan.im: You’re whitelisted! Join mc.aidan.im'+(' on Bedrock port 19132.' if r['edition']=='bedrock' else ' on Java.')
     else:body='mc.aidan.im: Your application was declined. Reason: '+r['reason']
     if r['via']=='email':return await asyncio.to_thread(submit,cfg,r['contact'],body)
-    url='https://api.twilio.com/2010-04-01/Accounts/'+cfg['sid']+'/Messages.json'
-    async with bot.session.post(url,auth=aiohttp.BasicAuth(cfg['sid'],cfg['auth']),
-           data={'From':cfg['sender'],'To':r['contact'],'Body':body+' Reply STOP to opt out.'},allow_redirects=False) as res:
-        if res.status!=201:raise RuntimeError('SMS rejected')
+    if r['via']!='discord' or not re.fullmatch(r'\d{15,22}',r['contact']):
+        raise ValueError('No verified Discord recipient')
+    recipient=await bot.fetch_user(int(r['contact']))
+    await recipient.send(discord.utils.escape_markdown(body),allowed_mentions=discord.AllowedMentions.none())
+
+@bot.event
+async def on_message(message):
+    if message.guild is not None or message.author.bot:return
+    code=message.content.strip().lower()
+    if not re.fullmatch('[a-f0-9]{24}',code):return
+    try:
+        await site('link',code=code,user=str(message.author.id),username=message.author.name.lower())
+    except aiohttp.ClientResponseError as exc:
+        if exc.status in (400,409):
+            await message.channel.send('Check the code and your @username. Codes expire in 30 minutes and work once. Check your status link for an existing application.')
+            return
+        raise
+    await message.channel.send('Discord confirmed! Your application is ready for review. Expect a decision here in 1–2 hours.')
+    await tick()
 
 def allowed(i):
     return (i.channel_id==cfg['channel'] and i.guild is not None and
@@ -133,7 +149,7 @@ async def process(ch,r):
         try:await notify(r)
         except Exception as exc:
             cooldown[ident]=time.time()+1800
-            await update(label+' • Notification failed. Check provider settings. Retrying in 30 minutes.')
+            await update(label+' • Notification failed. Check DM privacy or mail settings. Retrying in 30 minutes.')
             print('Notification:',type(exc).__name__,flush=True)
             return
         sent.touch(mode=0o600)
@@ -150,8 +166,8 @@ async def tick():
             perms=ch.permissions_for(ch.guild.me)
             if not (perms.send_messages and perms.embed_links and perms.view_channel):raise RuntimeError('Channel permissions')
             if ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError('Channel must be private')
-            channels=(['email'] if cfg.get('spacemail_password') else [])+(['sms'] if cfg.get('auth') else [])
-            rows=(await site('poll',channels=channels))['items']
+            channels=(['email'] if cfg.get('spacemail_password') else [])+['discord']
+            rows=(await site('poll',channels=channels,botId=str(bot.user.id)))['items']
             for r in rows:
                 try:await process(ch,r)
                 except Exception as e:print('Request error:',type(e).__name__,flush=True)

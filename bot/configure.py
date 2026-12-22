@@ -30,13 +30,6 @@ if config['spacemail']:
     except (OSError, smtplib.SMTPException, UnicodeError) as exc:
         raise SystemExit('Spacemail login failed ('+type(exc).__name__+'). Check SMTP access and mailbox credentials. Settings were not saved.')
     print('Spacemail SMTP login verified. No test message sent.')
-config['sid']=input('Twilio Account SID (blank to skip SMS): ').strip()
-if config['sid']:
-    if not re.fullmatch('AC[a-fA-F0-9]{32}',config['sid']):raise SystemExit('Invalid SID.')
-    config['auth']=secret('Twilio auth token')
-    config['sender']=input('Twilio SMS number including country code: ').strip()
-    if not re.fullmatch(r'\+[1-9]\d{7,14}',config['sender']):raise SystemExit('Use + and country code.')
-if not config['sid'] and not config['spacemail']:raise SystemExit('Configure at least one notification provider.')
 p=Path(__file__).parent/'settings.json'
 os.umask(0o077)
 tmp=p.with_suffix('.tmp')

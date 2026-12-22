@@ -36,6 +36,25 @@ async def tests():
     embed,view=r.review(j)
     assert 'secret' not in str(embed.to_dict()) and len(view.children)==2
     assert len(r.Denial('1','2').children)==1
+    from unittest.mock import AsyncMock
+    assert r.intents.dm_messages and not r.intents.message_content
+    r.site=AsyncMock()
+    r.tick=AsyncMock()
+    author=fake(id=123456789012345678,name='abc.123',bot=False)
+    incoming=fake(author=author,guild=object(),content='e'*24,channel=fake(send=AsyncMock()))
+    await r.on_message(incoming)
+    r.site.assert_not_awaited()
+    incoming.guild=None
+    await r.on_message(incoming)
+    r.site.assert_awaited_once_with('link',code='e'*24,user=str(author.id),username='abc.123')
+    target=fake(send=AsyncMock())
+    r.bot.fetch_user=AsyncMock(return_value=target)
+    await r.notify(dict(j,state='approved',via='discord',contact=str(author.id)))
+    r.bot.fetch_user.assert_awaited_once_with(author.id)
+    assert 'whitelisted' in target.send.await_args.args[0]
+    await r.notify(dict(j,state='denied',via='discord',contact=str(author.id),reason='Try again soon'))
+    assert 'Try again soon' in target.send.await_args.args[0]
+    print('DM verification and both decision messages passed.')
     with tempfile.TemporaryDirectory() as d:
         r.HOME=Path(d)
         r.cfg['root']=d
