@@ -1,7 +1,7 @@
 """Local reviewer service. No listening ports and no public Crafty access."""
-import asyncio, json, os, re, smtplib, ssl, time, hashlib
+import asyncio, json, os, re, time, hashlib
 from pathlib import Path
-from email.message import EmailMessage
+from mailer import submit
 import discord, aiohttp
 from discord.ext import tasks
 
@@ -46,21 +46,11 @@ async def whitelist(r):
         if listed(r): return True
     return False
 
-def email(to,body):
-    m=EmailMessage()
-    m['From']=cfg['gmail']
-    m['To']=to
-    m['Subject']='Your mc.aidan.im application'
-    m.set_content(body)
-    with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=20) as s:
-        s.login(cfg['gmail'],cfg['gmail_key'])
-        s.send_message(m)
-
 async def notify(r):
     if r['state']=='approved':
         body='mc.aidan.im: You’re whitelisted! Join mc.aidan.im'+(' on Bedrock port 19132.' if r['edition']=='bedrock' else ' on Java.')
     else:body='mc.aidan.im: Your application was declined. Reason: '+r['reason']
-    if r['via']=='email':return await asyncio.to_thread(email,r['contact'],body)
+    if r['via']=='email':return await asyncio.to_thread(submit,cfg,r['contact'],body)
     url='https://api.twilio.com/2010-04-01/Accounts/'+cfg['sid']+'/Messages.json'
     async with bot.session.post(url,auth=aiohttp.BasicAuth(cfg['sid'],cfg['auth']),
            data={'From':cfg['sender'],'To':r['contact'],'Body':body+' Reply STOP to opt out.'},allow_redirects=False) as res:
@@ -160,7 +150,7 @@ async def tick():
             perms=ch.permissions_for(ch.guild.me)
             if not (perms.send_messages and perms.embed_links and perms.view_channel):raise RuntimeError('Channel permissions')
             if ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError('Channel must be private')
-            channels=(['email'] if cfg.get('gmail_key') else [])+(['sms'] if cfg.get('auth') else [])
+            channels=(['email'] if cfg.get('spacemail_password') else [])+(['sms'] if cfg.get('auth') else [])
             rows=(await site('poll',channels=channels))['items']
             for r in rows:
                 try:await process(ch,r)

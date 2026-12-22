@@ -3,6 +3,21 @@ from pathlib import Path
 import reviewer as r
 
 async def tests():
+    from unittest.mock import patch
+    from mailer import submit
+    settings={'spacemail':'test@example.org','spacemail_password':'test value'}
+    with patch('mailer.smtplib.SMTP_SSL') as client:
+        smtp=client.return_value.__enter__.return_value
+        submit(settings)
+        assert client.call_args.args==('mail.spacemail.com',465)
+        assert client.call_args.kwargs['context'].check_hostname
+        smtp.login.assert_called_once_with('test@example.org','test value')
+        smtp.send_message.assert_not_called()
+        submit(settings,'player@example.org','Approved')
+        msg=smtp.send_message.call_args.args[0]
+        assert msg['From']=='test@example.org' and msg['To']=='player@example.org'
+        assert msg.get_content().strip()=='Approved'
+    print('Spacemail login-only and delivery mock checks passed.')
     fake=types.SimpleNamespace
     r.cfg.update(role=123,channel=234)
     i=fake(guild=object(),channel_id=234,user=fake(roles=[]))
