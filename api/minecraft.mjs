@@ -16,14 +16,21 @@ export function makeHandler(db){
    if(r.statusCode!==200||!r.blob?.etag)throw Error('storage');
    return {data:await new Response(r.stream).json(),etag:r.blob.etag};
  }
+ function receipt(r,message){
+   return createHmac('sha256',r.secret).update('review:'+r.id+':'+message).digest('hex');
+ }
  async function change(path,fn){
    for(let i=0;i<4;i++){
      const {data,etag}=await read(path);
      const out=fn(data);
+     if(out instanceof Response)return out;
      try{
        await db.put(path,JSON.stringify(data),{access:'private',contentType:'application/json',addRandomSuffix:false,...(etag?{allowOverwrite:true,ifMatch:etag}:{allowOverwrite:false})});
        return reply(out);
-     }catch(e){if(i===3)throw e}
+      }catch(e){
+       if(i===3)throw e;
+       await new Promise(resolve=>setTimeout(resolve,80*2**i));
+     }
    }
  }
  return async req=>{
@@ -110,10 +117,23 @@ export function makeHandler(db){
      }
      return reply({state:r.state,reason:r.reason||'',edition:r.edition});
    }
+   // The paired reviewer keeps this receipt until the decision. Bind the
+   // message and decision together in one conditional queue write.
+   if(worker&&action==='bot/posted'&&b.localReceipt===true){
+     const r=(await read(queue)).data.items?.find(y=>y.id===b.id);
+     if(!r||r.done||r.state!=='pending'||(r.message&&r.message!==b.message)||
+        typeof b.message!=='string'||!/^\d{15,22}$/.test(b.message))fail('Invalid review card.',409);
+     return reply({ok:true,receipt:receipt(r,b.message)});
+   }
    if(worker&&['bot/posted','bot/decision','bot/confirmed','bot/done'].includes(action)){
      return await change(queue,x=>{
        const r=x.items?.find(y=>y.id===b.id);
        if(!r||r.done)fail('Application closed.',409);
+       if(action==='bot/posted'&&r.message&&r.message===b.message)return reply({ok:true});
+       if(action==='bot/decision'&&!r.message&&r.state==='pending'&&
+          typeof b.message==='string'&&/^\d{15,22}$/.test(b.message)&&
+          typeof b.receipt==='string'&&/^[a-f0-9]{64}$/.test(b.receipt)&&
+          timingSafeEqual(Buffer.from(b.receipt),Buffer.from(receipt(r,b.message))))r.message=b.message;
        if(action==='bot/posted'&&r.state==='pending'&&!r.message&&/^\d{15,22}$/.test(b.message))r.message=b.message;
        else if(action==='bot/decision'&&r.message&&r.message===b.message&&r.state==='pending'){
          if(b.yes===true)r.state='adding';
@@ -127,7 +147,9 @@ export function makeHandler(db){
      });
    }
    fail('Unknown operation.');
-  }catch(e){return e.http?reply({error:e.message},e.http):reply({error:'Service unavailable. Try again shortly.'},503)}
+  }catch(e){
+    if(!e.http)console.error('Minecraft API failure',e.name,e.statusCode||e.status||0);
+    return e.http?reply({error:e.message},e.http):reply({error:'Service unavailable. Try again shortly.'},503)}
  };
 }
 const handler=makeHandler({get,put});
