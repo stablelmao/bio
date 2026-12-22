@@ -1,4 +1,4 @@
-import { get,put } from '@vercel/blob';
+import { get,put,del,head } from '@vercel/blob';
 import { createHash,createHmac,randomBytes,timingSafeEqual } from 'node:crypto';
 import { ownerSignedIn } from '../lib/owner-session.mjs';
 
@@ -9,6 +9,32 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Contro
 const fail=(error,status=400)=>{throw Object.assign(new Error(error),{http:status})};
 const str=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
 const isReady=c=>!!c.last && Date.now()-c.last<300000;
+let tested=false;
+async function checkStorage(){
+ if(tested||Date.now()>1797908400000)return;
+ tested=true;
+ let phase='read',created=false;
+ const path='mc/check-'+random()+'.json';
+ try{
+   const r=await get(queue,{access:'private',useCache:false});
+   const data=await new Response(r.stream).json();
+   const h=await head(queue);
+   console.log('MC storage metadata',r.statusCode,!!r.blob.etag,r.blob.etag===h.etag,JSON.stringify(data).length,Array.isArray(data.items));
+   phase='create';
+   const opts={access:'private',addRandomSuffix:false,contentType:'application/json'};
+   await put(path,'{"items":[]}',opts);
+   created=true;
+   phase='read test';
+   const first=await get(path,{access:'private',useCache:false});
+   await new Response(first.stream).text();
+   phase='update';
+   await put(path,'{"items":[1]}',{...opts,ifMatch:first.blob.etag,allowOverwrite:true});
+   phase='verify';
+   const second=await get(path,{access:'private',useCache:false});
+   console.log('MC storage result',(await new Response(second.stream).json()).items.length===1);
+ }catch(e){console.error('MC storage probe',phase,e.constructor.name,String(e.message).replace(/[\w-]{14,}/g,'...').slice(0,170))}
+ finally{if(created)await del(path).catch(()=>{})}
+}
 export function makeHandler(db){
  async function read(path){
    const r=await db.get(path,{access:'private',useCache:false});
@@ -37,7 +63,7 @@ export function makeHandler(db){
   try{
    const c=(await read(config)).data;
    const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:(c.channels||[]).filter(v=>v==='email'||v==='discord')};
-   if(req.method==='GET')return reply(pub);
+   if(req.method==='GET'){await checkStorage();return reply(pub)}
    if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))fail('JSON required.',415);
    if(Number(req.headers.get('content-length'))>6000)fail('Request too large.',413);
    const text=await req.text();
@@ -148,7 +174,7 @@ export function makeHandler(db){
    }
    fail('Unknown operation.');
   }catch(e){
-    if(!e.http)console.error('Minecraft API failure',e.name,e.statusCode||e.status||0);
+    if(!e.http)console.error('Minecraft API failure',e.constructor.name,e.statusCode||e.status||0);
     return e.http?reply({error:e.message},e.http):reply({error:'Service unavailable. Try again shortly.'},503)}
  };
 }
