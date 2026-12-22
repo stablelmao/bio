@@ -1,4 +1,4 @@
-import { get,put,del,head } from '@vercel/blob';
+import { get,put,head,del } from '@vercel/blob';
 import { createHash,createHmac,randomBytes,timingSafeEqual } from 'node:crypto';
 import { ownerSignedIn } from '../lib/owner-session.mjs';
 
@@ -10,29 +10,43 @@ const fail=(error,status=400)=>{throw Object.assign(new Error(error),{http:statu
 const str=(x,n)=>typeof x==='string'&&x.trim().length<=n?x.trim():'';
 const isReady=c=>!!c.last && Date.now()-c.last<300000;
 let tested=false;
-async function checkStorage(){
+async function verifyQueue(){
  if(tested||Date.now()>1797908400000)return;
  tested=true;
- let phase='read',created=false;
- const path='mc/check-'+random()+'.json';
+ const path='mc/test-'+random()+'.json',key=random(),botId='1234567890123456789';
+ let phase='seed',created=false;
  try{
-   const r=await get(queue,{access:'private',useCache:false});
-   const data=await new Response(r.stream).json();
-   const h=await head(queue);
-   console.log('MC storage metadata',r.statusCode,!!r.blob.etag,r.blob.etag===h.etag,JSON.stringify(data).length,Array.isArray(data.items));
-   phase='create';
    const opts={access:'private',addRandomSuffix:false,contentType:'application/json'};
-   await put(path,'{"items":[]}',opts);
+   const seed=JSON.stringify({items:[],padding:'x'.repeat(1500)});
+   await put(path,seed,opts);
    created=true;
-   phase='read test';
    const first=await get(path,{access:'private',useCache:false});
    await new Response(first.stream).text();
-   phase='update';
-   await put(path,'{"items":[1]}',{...opts,ifMatch:first.blob.etag,allowOverwrite:true});
-   phase='verify';
-   const second=await get(path,{access:'private',useCache:false});
-   console.log('MC storage result',(await new Response(second.stream).json()).items.length===1);
- }catch(e){console.error('MC storage probe',phase,e.constructor.name,String(e.message).replace(/[\w-]{14,}/g,'...').slice(0,170))}
+   const h=await head(path);
+   const fmt=t=>t.replace(/[a-fA-F0-9]{5,}/g,'#').slice(0,65);
+   console.log('MC test tags',fmt(first.blob.etag),fmt(h.etag),first.blob.etag===h.etag);
+   try{await put(path,seed,{...opts,allowOverwrite:true,ifMatch:first.blob.etag});console.log('MC old write passed')}
+   catch(e){console.log('MC old write failed',e.constructor.name)}
+   const api=makeHandler({
+     head:()=>head(path),
+     get:(p,o)=>p===config?{blob:{etag:'mock'},statusCode:200,stream:JSON.stringify({key:sha(key),last:Date.now(),botId,channels:['email']})}:get(path,o),
+     put:(p,v,o)=>{if(p!==queue)throw Error('Unexpected path');return put(path,v,o)}
+   });
+   async function call(action,args){
+     phase=action;
+     const r=await api(new Request('https://aidan.im/api/minecraft',{method:'POST',headers:{origin:'https://aidan.im',authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify({action,...args})}));
+     if(!r.ok)throw Error('test '+r.status);
+     return r.json();
+   }
+   const {secret}=await call('apply',{name:'Test',username:'Test123',why:'Storage check',edition:'java',via:'email',contact:'test@example.org'});
+   const {items}=await call('bot/poll',{botId,channels:['email']});
+   const id=items[0].id,message=botId;
+   const {receipt}=await call('bot/posted',{id,message,localReceipt:true});
+   await call('bot/decision',{id,message,receipt,yes:true});
+   await call('bot/confirmed',{id});
+   await call('bot/done',{id});
+   console.log('MC isolated flow result',(await call('status',{secret})).state);
+ }catch(e){console.error('MC test failed',phase,e.constructor.name)}
  finally{if(created)await del(path).catch(()=>{})}
 }
 export function makeHandler(db){
@@ -47,7 +61,19 @@ export function makeHandler(db){
  }
  async function change(path,fn){
    for(let i=0;i<4;i++){
-     const {data,etag}=await read(path);
+     // Pin the storage version BEFORE reading. A concurrent update then
+     // fails ifMatch, even when the HTTP representation has a different ETag.
+     let version;
+     if(db.head){
+       try{version=(await db.head(path)).etag}
+       catch(e){if(e.constructor.name!=='BlobNotFoundError')throw e}
+     }
+     const {data,etag:readTag}=await read(path);
+     if(db.head&&!!version!==!!readTag){
+       if(i===3)throw Error('Storage version changed');
+       continue;
+     }
+     const etag=version||readTag;
      const out=fn(data);
      if(out instanceof Response)return out;
      try{
@@ -63,7 +89,7 @@ export function makeHandler(db){
   try{
    const c=(await read(config)).data;
    const pub={notice:c.notice||'',link:c.link||'',ready:isReady(c),channels:(c.channels||[]).filter(v=>v==='email'||v==='discord')};
-   if(req.method==='GET'){await checkStorage();return reply(pub)}
+   if(req.method==='GET'){await verifyQueue();return reply(pub)}
    if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/json'))fail('JSON required.',415);
    if(Number(req.headers.get('content-length'))>6000)fail('Request too large.',413);
    const text=await req.text();
@@ -178,6 +204,6 @@ export function makeHandler(db){
     return e.http?reply({error:e.message},e.http):reply({error:'Service unavailable. Try again shortly.'},503)}
  };
 }
-const handler=makeHandler({get,put});
+const handler=makeHandler({get,put,head});
 export const GET=handler;
 export const POST=handler;
