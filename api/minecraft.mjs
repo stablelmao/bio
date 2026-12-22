@@ -45,10 +45,10 @@ export function makeHandler(db){
    if(['settings','pair','notice'].includes(action)){
      if(!ownerSignedIn(req))fail('Sign in as Aidan.',403);
      if(action==='settings')return reply({...pub,last:c.last,paired:!!c.key});
-     if(action==='pair')return change(config,x=>{const token=random();x.key=sha(token);x.last=0;x.channels=[];return {token}});
+     if(action==='pair')return await change(config,x=>{const token=random();x.key=sha(token);x.last=0;x.channels=[];return {token}});
      const notice=str(b.notice,160),link=str(b.link,120);
      if((b.notice&&!notice)||(b.link&&!/^\/[A-Za-z0-9/_-]*$/.test(link))||link.startsWith('//'))fail('Use up to 160 characters and an optional site path like /apply.');
-     return change(config,x=>{x.notice=notice;x.link=notice?link:'';return {ok:true}});
+     return await change(config,x=>{x.notice=notice;x.link=notice?link:'';return {ok:true}});
    }
    if(action==='bot/poll'){
       const channels=['email','sms'].filter(t=>b.channels?.includes(t));
@@ -69,7 +69,7 @@ export function makeHandler(db){
      if(via==='sms')contact=contact.replace(/[()\s.-]/g,'');
      if(via==='sms'?!/^\+[1-9]\d{7,14}$/.test(contact):!/^[^\s@<>,;:"]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(contact))fail('Check your contact details. Phone numbers need a country code.');
      const ip=createHmac('sha256',process.env.MU_SESSION_SECRET).update(req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')||'local').digest('hex');
-     return change(queue,x=>{
+     return await change(queue,x=>{
        const at=Date.now(),secret=random(),id=randomBytes(12).toString('hex');
        const items=x.items=(x.items||[]).filter(r=>at-r.at<30*day);
        if(items.length>=1000||items.filter(r=>r.ip===ip&&at-r.at<3600000).length>=4)fail('Too many requests. Please try later.',429);
@@ -84,7 +84,7 @@ export function makeHandler(db){
      return reply({state:r.state,reason:r.reason||'',edition:r.edition});
    }
    if(worker&&['bot/posted','bot/decision','bot/confirmed','bot/done'].includes(action)){
-     return change(queue,x=>{
+     return await change(queue,x=>{
        const r=x.items?.find(y=>y.id===b.id);
        if(!r||r.done)fail('Application closed.',409);
        if(action==='bot/posted'&&!r.message&&/^\d{15,22}$/.test(b.message))r.message=b.message;
